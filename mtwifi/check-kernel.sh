@@ -36,6 +36,6 @@ for o in $({
 	sed -n 's/^+[[:space:]]*\(menu\)\{0,1\}config \([A-Z0-9_a-z]*\)$/\2/p' "$here"/*/*-"$series"/*.patch
 	find "$here" -name Kconfig -exec sed -n 's/^[[:space:]]*\(menu\)\{0,1\}config \([A-Z0-9_a-z]*\)$/\2/p' {} +
 } | sort -u); do
-	grep -qE "CONFIG_$o[ =]" "$g/config-$series" "$t/filogic/config-$series" || { echo "::error::no value for CONFIG_$o"; failed=1; }
+	grep -qE "CONFIG_${o}[ =]" "$g/config-$series" "$t/filogic/config-$series" || { echo "::error::no value for CONFIG_$o"; failed=1; }
 done
 [ "$failed" = 0 ]
