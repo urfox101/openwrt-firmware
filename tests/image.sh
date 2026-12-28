@@ -3,19 +3,25 @@
 set -eu
 root=$1 device=$2
 here=$(cd "$(dirname "$0")/.." && pwd)
-qemu=$(command -v qemu-aarch64-static)
-uc() { "$qemu" -L "$root" -E LD_LIBRARY_PATH="$root/lib:$root/usr/lib" "$root/usr/bin/ucode" -L "$root/usr/lib/ucode/*.so" -L "$root/usr/share/ucode/*.uc" "$@"; }
+# In a chroot, so files are written and read again at the same place. The image is finished by now.
+sudo cp "$(command -v qemu-aarch64-static)" "$root/qemu"
+sudo mkdir -p "$root/t" "$root/tmp" "$root/dev"
+sudo cp -r "$here/tests" "$here/packages" "$root/t/"
+[ -e "$root/dev/null" ] || sudo mknod -m 666 "$root/dev/null" c 1 3
+uc() { sudo chroot "$root" /qemu /usr/bin/ucode "$@"; }
 
-uc "$here/tests/wifi_test.uc"
+uc /t/tests/wifi_test.uc
 for t in "$here"/packages/*/tests/*_test.uc; do
-	echo "== $t"
-	uc "$t"
+	p=${t#"$here"/packages/} p=${p%%/*}
+	[ "$device" = ea0326gmp ] || [ "$p" != luci-app-ea0326gmp-router ] || continue
+	echo "== $p"
+	(cd "$root" && uc "/t/${t#"$here"/}")
 done
 # Everything written in ucode has to compile with the modules that are in the image.
 for f in "$root"/usr/sbin/*; do
 	head -n1 "$f" 2>/dev/null | tr -d '\0' | grep -q ucode || continue
 	echo "== $f"
-	uc -c -o /dev/null "$f"
+	uc -c -o /tmp/compiled "${f#"$root"}"
 done
 
 pages="home wifi map parental tailscale wireguard switch"
