@@ -1,0 +1,4 @@
+luci-app-ea0326gmp-repeater
+--
+wan-detect kmod-zram zram-swap
+-kmod-mt7981-firmware -mt7981-wo-firmware

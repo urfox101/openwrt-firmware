@@ -1,0 +1,95 @@
+#pragma once
+// Key exchange vectors converted from src/testdata/wsc_vectors.zig of
+// https://github.com/ossaidqadri/meshkeeper at commit b93cd884.
+//
+// MIT License
+//
+// Copyright (c) 2026 Ossaid
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+#include <array>
+#include <cstdint>
+#include <string_view>
+
+namespace vectors {
+
+struct Case {
+	std::string_view name;
+	std::uint8_t rf_bands;
+	std::string_view ssid, passphrase;
+	// Hexadecimal from here on.
+	std::string_view m1, registrar_private, registrar_nonce, registrar_uuid, iv, m2;
+};
+
+inline constexpr std::array cases{
+    Case{
+        .name = "5ghz_8char",
+        .rf_bands = 2,
+        .ssid = "MK 5GHz Ext",
+        .passphrase = "exactly8",
+        .m1 = "104a000110102200010410470010723e59a5becc9e7859cc398799c7488710200006020000a0d950101a0010a8dbf27fb6cd09ab02e62ec34121dde3103200c0"
+              "5e179004944c212cccf4e41a399c7fbf1cc171acc2d5767fa47eaaad44a49496d85c967be04c12b56795bc6170d56ec2f8552674fc78286a597a6b73763ec508"
+              "919db773ef4a5de2265c7f3c59ca824172cac4ce09c68fecdb38a7756427ec96d9998799a6f19c10df2b0604c8157e81d980c49ce1bb54774915c940dc6c0817"
+              "0292caef6aaf60d13eabdd59466f5b2362dfc2fb4381db3fa1b529d2b39c9d00f9bcc66e53b98eb229d606453f16d8478e1c17fc19f5de792344208a44d1c139"
+              "103c000102",
+        .registrar_private = "4b26b550c835f893ba07ce1e4a0fb01993a41c789373fd9d0d77dd02ab9f89cd6d6ec7382e118d7abaff731a6379d518d7acd7792a3e5cf448c4a089e6c3b3ea"
+                             "124519e8e2701aa34839a5a12c1d0a6d5c301018ee4d9683303ce0ca983019e66ea9849b15cc7db543ea20c794b2433b6f0155e2961b6e49153af45a227f78fb"
+                             "add15baef7bb18c9aaf31d5130c2bd33b5e7a44377e862369f9d5f1490014a1ff4b62de6d66118ed19bd24be244f6c0615d11551ff4e5706de234bcb595e91c3",
+        .registrar_nonce = "5ae6cfeba4b38a4f386779c74769bff7",
+        .registrar_uuid = "8899842cfc6b138c8ffd8ede3a18df4c",
+        .iv = "dc1eb5afa9d5b127dc97a78084146879",
+        .m2 = "104a0001101022000105101a0010a8dbf27fb6cd09ab02e62ec34121dde3103900105ae6cfeba4b38a4f386779c74769bff7104800108899842cfc6b138c8ffd"
+              "8ede3a18df4c103200c0d5963970ff89996753a2ed061cc449a331749e3676630f974a671c0c2d86f0f30208d9618262e2e8ce32d2e135159ae71d5ebad73b0e"
+              "73cfd8d9e09e01188246c131c3630b61545704c43bd6ba57ecc21efb8493d8d11009232aac108da3277e492964dfc20e5010b22ac4eef327bbb610684bb4384c"
+              "f7dff4dd7825e5a80b3474e28caaa17a837d66340c6602367a92c9ea139896f48a27d31ee8e7e8d6addd9e2dfc64c532f6c6b5c0edf0dfa3e71ebe7e3f9545f7"
+              "0b8c029ffc6a19915ab4100400020060101000020008100d000101100800020080102100074f70656e5772741023000a6d6573686b6565706572102400013110"
+              "420001311054000800060050f20400011011000a6d6573686b6565706572103c000102100200020000100900020000101200020004102d000480000000104900"
+              "0600372a00012010180060dc1eb5afa9d5b127dc97a78084146879b1be2f5712d1f13f107aad075cae1b57a8210cc54c6a15fe108f441e79168da5f834035c8e"
+              "03a6c16b1c15c517104615ce34ac5921da691f34192cb0e76bdefa5de0794fee64d5a653125582013ab6b9100500085be4641de36c64ef",
+    },
+    Case{
+        .name = "24ghz_long",
+        .rf_bands = 1,
+        .ssid = "MK Ext",
+        .passphrase = "a-much-longer-passphrase-of-40-chars-ok!",
+        .m1 = "104a00011010220001041047001040585114e0144e359af23a7568c3ab1910200006020000a0d950101a0010d4752a43ccd28c19e94489f064c08934103200c0"
+              "9b60c1462ec0342ac67cf13fd342f19dc4384110d7c0be958c465ec26a420864c302889bb46e61dbe41e6d8ac01d205b789203e933c67fdb5eeae326367f553e"
+              "e2d51712a8c4071441d8243062c32b7cc9f5dd938dd903edd32661530484353aaadfa6b57c69fd3f34ac589057941bc251976442efe2ee8547e7c6988e4f61b4"
+              "26eb824a1768cfa5db6d98e83b3a0bec129348a69faa1407206f846923a5d46e140566cf4dbd6af9ce46fcb4a009492cb064038adc04609de8fff4daf2708227"
+              "103c000101",
+        .registrar_private = "b1e075b25b3cde1ce12350d3a4109e8a38fc7a8bc96afa5031889c02e309d55c75ae6a3f454433947d9aebabcc66cf493c405ce70e962a95b71f4dae35e5ca3f"
+                             "913bb0d6875e4fd1b77164b0e148e5ab3ff55bc515f70a19d4face7f7d12c3d3e2e06186ce359d4e7e401588a1542b6f3fe93baa96e24b82b3fa7141a5ffe676"
+                             "5e36cb703fc0a43c7480441e1a74d73ebbce8953e61b280c31a2d12bc88a45bb0ea97126a4acd71edebcd57a76ef47c166e21820d3efb4de19edc833cde8d73a",
+        .registrar_nonce = "3b653a13b52c9823629dfce8ae6b7d46",
+        .registrar_uuid = "197b5bb5b4cbbd502dd5af3fa05b3a13",
+        .iv = "582aa675019c518094f269946c1819f5",
+        .m2 = "104a0001101022000105101a0010d4752a43ccd28c19e94489f064c08934103900103b653a13b52c9823629dfce8ae6b7d4610480010197b5bb5b4cbbd502dd5"
+              "af3fa05b3a13103200c0e5340a7a7e19b67a278353debc03a45c345ca50f1cdce3ce2f6f43d0939e3bb1a4855114d395743642e762892cb81345e25993413057"
+              "a1181db27b090a0ab77ff0818ef59dcebcb6f437b81052265b79e19a9192ac98f03f39eb92b3c7895397b235774e22986988808e0d4916c7987b8e69e0754eac"
+              "b53580f98fff95082b6e90bd22d52c116d47405ac37c375ca5c413ffe4fed7d006428255dece22df097b851066eb634f2a761062cde00df109e7bd688a5c0529"
+              "3bf63bb39a814bf5ce1f100400020060101000020008100d000101100800020080102100074f70656e5772741023000a6d6573686b6565706572102400013110"
+              "420001311054000800060050f20400011011000a6d6573686b6565706572103c000101100200020000100900020000101200020004102d000480000000104900"
+              "0600372a00012010180080582aa675019c518094f269946c1819f55adce1c9ecc2829c2b6b50242bf5f5e90c01d6ab3b63d08372bc57cfa0fc435b09d0bce0c3"
+              "a35b74106cca0b75fb5c6c9b3b9d8bd3fd8af56ca471ec9b03193e2c220adfb25f08d408a45487f5a958c95a5171ead6dc507f6ce4d1d799d916e7c8de6e2135"
+              "297cd3cc867879ec571b98100500081a5b25f51e611758",
+    },
+};
+
+}  // namespace vectors

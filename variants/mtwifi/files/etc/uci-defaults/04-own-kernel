@@ -1,0 +1,4 @@
+#!/bin/sh
+# The official kernel modules do not fit the kernel of this image.
+sed -i '/\/kmods\//d' /etc/apk/repositories.d/distfeeds.list
+exit 0

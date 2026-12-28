@@ -1,0 +1,18 @@
+{
+	"ea0326gmp-repeater": {
+		"description": "Wi-Fi repeater mode",
+		"read": {
+			"file": {
+				"/usr/sbin/repeater-link scan 2g": [ "exec" ],
+				"/usr/sbin/repeater-link scan 5g": [ "exec" ],
+				"/usr/sbin/repeater-link status": [ "exec" ]
+			},
+			"ubus": { "file": [ "exec" ], "uci": [ "changes", "get" ] },
+			"uci": [ "meshd", "wireless" ]
+		},
+		"write": {
+			"ubus": { "uci": [ "add", "apply", "confirm", "delete", "set" ] },
+			"uci": [ "wireless" ]
+		}
+	}
+}

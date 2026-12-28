@@ -4,7 +4,6 @@ luci-app-parental luci-app-routervpn luci-theme-routerslate luci-theme-routerdaw
 --
 luci luci-theme-bootstrap luci-theme-material
 luci-i18n-base-zh-tw luci-i18n-firewall-zh-tw luci-i18n-package-manager-zh-tw
-wpad-openssl -wpad-basic-mbedtls usteer luci-app-usteer
 dnsmasq-full -dnsmasq firewall4 nftables-json ip-bridge
 ucode-mod-fs ucode-mod-uci ucode-mod-ubus ucode-mod-uloop ucode-mod-rtnl
 rpcd-mod-ucode rpcd-mod-iwinfo rpcd-mod-luci rpcd-mod-file

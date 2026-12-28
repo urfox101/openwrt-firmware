@@ -1,0 +1,190 @@
+#!/bin/sh
+# Wi-Fi repeater uplink for the EA0326GMP (mt_wifi ApCli).
+# The uplink is the wifi-iface section "repeater" (mode sta) and is on purpose
+# not attached to a network: this daemon alone puts it into br-lan, and only
+# while the cable does not already lead to the same LAN. Otherwise both paths
+# together would form a loop.
+. /usr/share/libubox/jshn.sh
+BR=br-lan
+ADMIN=10.3.26.1
+STATE=/var/run/repeater.state
+
+log() { logger -t repeater "$*"; }
+get() { uci -q get "wireless.$1"; }
+sta_of() { case "$(get "$1.band")" in 2g) echo apcli0 ;; 5g) echo apclix0 ;; esac; }
+carrier() { [ "$(cat "/sys/class/net/$1/carrier" 2>/dev/null)" = 1 ]; }
+bridged() { [ -e "/sys/class/net/$BR/brif/$1" ]; }
+state() { [ "$(cat $STATE 2>/dev/null)" = "$1" ] || { echo "$1" > $STATE; log "state: $1"; }; }
+enabled() { [ "$(uci -q get routermode.main.mode)" != router ] && [ "$(get repeater.mode)" = sta ] && [ "$(get repeater.disabled)" != 1 ]; }
+router_mode() { [ "$(uci -q get routermode.main.mode)" = router ]; }
+
+# The uplink of EasyMesh (meshd) uses the same interfaces. While it is switched
+# on and the repeater is not, they are none of our business.
+foreign() { ! enabled && [ "$(get meshd_uplink.mode)" = sta ] && [ "$(get meshd_uplink.disabled)" != 1 ]; }
+
+# "unbridge force" once when the repeater is switched off: the interface is still ours then.
+unbridge() {
+    local i
+    [ "$1" = force ] || ! foreign || return 0
+    for i in apcli0 apclix0; do bridged $i && { ip link set $i nomaster; rules; }; done
+    return 0
+}
+
+# Cables that are plugged in, e.g. "lan2 eth1"
+cables() { local p; for p in lan1 lan2 lan3 eth1; do carrier $p && printf '%s ' $p; done; }
+
+# Ask for the uplink's own address through the cable. An answer means the frame
+# went around over the upstream router, so bridging now would close a loop.
+same_lan() {
+    local mac ip rc
+    mac=$(cat "/sys/class/net/$1/address" 2>/dev/null)
+    case "$mac" in ??:??:??:??:??:??) ;; *) return 1 ;; esac
+    ip=169.254.$((0x$(echo "$mac" | cut -d: -f5) % 254 + 1)).$((0x$(echo "$mac" | cut -d: -f6) % 254 + 1))
+    ip addr add "$ip/32" dev "$1" 2>/dev/null
+    arping -D -q -c 3 -w 3 -I $BR "$ip"; rc=$?
+    ip addr del "$ip/32" dev "$1" 2>/dev/null
+    [ $rc -ne 0 ]
+}
+
+# A bridge port passes no traffic for a while after its cable is plugged in, and
+# a probe sent then would wrongly report that there is no second path.
+settling() {
+    local p
+    for p in $(cables); do
+        case "$(cat "/sys/class/net/$BR/brif/$p/state" 2>/dev/null)" in 1|2) return 0 ;; esac
+    done
+    return 1
+}
+
+# Over Wi-Fi the driver replaces our MAC address with that of the uplink, so the
+# router has to learn the other one each time the path changes.
+announce() {
+    local a=$(ubus call network.interface.lan status | jsonfilter -e '@["ipv4-address"][0].address')
+    [ -n "$a" ] && arping -U -q -c 2 -I $BR -s "$a" "$a"
+}
+
+# Ask for a new address only if the present one does not fit the upstream LAN: a
+# renewal drops the old lease first, even when it was still good.
+lease() {
+    local gw=$(ubus call network.interface.lan status | jsonfilter -e '@.route[@.target="0.0.0.0"].nexthop' | head -n 1)
+    [ -n "$gw" ] && ping -q -c 3 -W 1 "$gw" >/dev/null 2>&1 && return 0
+    log "no gateway for the present address, asking for a new one"
+    ubus call network.interface.lan renew
+}
+
+# Fixed management address. "rules guard" also counts and drops our own frames
+# coming back; only while bridged, because it would eat the answer to same_lan.
+# No "meta ibrname" here: it needs kmod-nft-bridge, which the image does not have.
+rules() {
+    local guard= br a x apclis= ap_rule='#'
+    [ "$1" = guard ] || guard='#'
+    br=$(cat /sys/class/net/$BR/address 2>/dev/null)
+    [ -n "$br" ] || return 1
+    for a in apcli0 apclix0; do
+        x=$(cat "/sys/class/net/$a/address" 2>/dev/null)
+        [ -n "$x" ] && apclis="${apclis:+$apclis, }$x"
+    done
+    [ -n "$apclis" ] && [ -z "$guard" ] && ap_rule=""
+    ip addr replace $ADMIN/32 dev lo
+    nft -f - <<EOF
+table bridge repeater { }
+delete table bridge repeater
+table bridge repeater {
+	counter loop { }
+	chain pre {
+		type filter hook prerouting priority -300; policy accept;
+		$guard ether saddr $br counter name loop drop
+		$ap_rule iifname { "lan1", "lan2", "lan3", "eth1" } ether saddr { $apclis } counter name loop drop
+		ip daddr $ADMIN ether daddr set $br
+	}
+}
+EOF
+}
+clear_rules() {
+    nft delete table bridge repeater 2>/dev/null
+    ip addr del $ADMIN/32 dev lo 2>/dev/null
+}
+looped() {
+    local pkts
+    pkts=$(nft -j list counter bridge repeater loop 2>/dev/null | jsonfilter -e '@.nftables[*].counter.packets' | head -n 1)
+    [ "${pkts:-0}" -gt 0 ] 2>/dev/null
+}
+
+run() {
+    trap 'unbridge; clear_rules; rm -f $STATE; exit 0' TERM INT
+    local i p old= now n=0 down=0 wait=0 fresh=0 on=0 ruled=0
+    unbridge
+    while :; do
+        sleep 1
+        if router_mode; then
+            [ $on = 1 ] && unbridge force
+            [ $ruled = 1 ] && { clear_rules; ruled=0; }
+            on=0; state off; sleep 4; continue
+        fi
+        if [ $ruled = 0 ]; then
+            rules && ruled=1 || { sleep 4; continue; }
+        fi
+        if ! enabled; then
+            [ $on = 1 ] && unbridge force
+            on=0; state off; sleep 4; continue
+        fi
+        on=1
+        i=$(sta_of "$(get repeater.device)")
+        [ -n "$i" ] || { state error; sleep 4; continue; }
+        if ! carrier $i; then
+            bridged $i && { unbridge; log "uplink lost"; }
+            state connecting
+            down=$((down + 1)); wait=0
+            # The driver connects only once per request, so ask again.
+            if [ $((down % 40)) = 0 ] && [ -e /sys/class/net/$i ]; then iwpriv $i set ApCliAutoConnect=3 >/dev/null 2>&1; fi
+            continue
+        fi
+        down=0
+        now=$(cables)
+        if bridged $i; then
+            for p in $now; do
+                case " $old " in *" $p "*) ;; *) unbridge; log "cable on $p, checking"; wait=3 ;; esac
+            done
+            if [ $fresh = 1 ] && [ "$(cat "/sys/class/net/$BR/brif/$i/state" 2>/dev/null)" = 3 ]; then
+                fresh=0; announce; lease
+            fi
+            n=$((n + 1))
+            # A broadcast that must never come back to us.
+            [ $((n % 5)) = 0 ] && arping -D -q -c 1 -w 1 -I $BR 169.254.0.1
+            if looped; then unbridge; log "loop detected, uplink taken out"; wait=5; fi
+        elif [ $wait -gt 0 ]; then
+            wait=$((wait - 1))
+        elif settling; then
+            state checking
+        elif same_lan $i; then
+            [ "$(cat $STATE 2>/dev/null)" = wired ] || announce
+            state wired; wait=5
+        else
+            rules guard
+            ip link set $i master $BR && { state wireless; n=0; fresh=1; }
+        fi
+        old=$now
+    done
+}
+
+status() {
+    local i=$(sta_of "$(get repeater.device)") info
+    json_init
+    json_add_string state "$(cat $STATE 2>/dev/null || echo stopped)"
+    json_add_string admin $ADMIN
+    if [ -n "$i" ] && carrier $i; then
+        info=$(iwinfo $i info 2>/dev/null)
+        json_add_string ssid "$(echo "$info" | sed -n 's/.*ESSID: "\(.*\)"$/\1/p')"
+        json_add_string bssid "$(echo "$info" | sed -n 's/.*Access Point: //p')"
+        json_add_boolean bridged $(bridged $i && echo 1 || echo 0)
+    fi
+    json_dump
+}
+
+case "$1" in
+    run) run ;;
+    scan) exec /usr/sbin/wifi-survey "$2" named ;;
+    status) status ;;
+    stop) unbridge; nft delete table bridge repeater 2>/dev/null; ip addr del $ADMIN/32 dev lo 2>/dev/null; rm -f $STATE ;;
+    *) echo "usage: repeater-link run|scan 2g|scan 5g|status|stop"; exit 1 ;;
+esac

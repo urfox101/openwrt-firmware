@@ -1,0 +1,13 @@
+{
+	"luci-app-channels": {
+		"description": "Channel analysis with the mt_wifi driver",
+		"read": {
+			"file": {
+				"/usr/sbin/wifi-survey 2g": [ "exec" ],
+				"/usr/sbin/wifi-survey 5g": [ "exec" ]
+			},
+			"ubus": { "file": [ "exec" ] },
+			"uci": [ "wireless" ]
+		}
+	}
+}

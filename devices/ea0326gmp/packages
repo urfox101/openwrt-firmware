@@ -1,5 +1,5 @@
 # Access point or router, 256 MB of memory. Tailscale is installed from its page.
-luci-app-mesh luci-app-ea0326gmp-extras luci-app-ea0326gmp-router
+luci-app-ea0326gmp-extras luci-app-ea0326gmp-router
 --
 iputils-arping tcpdump
 adblock-fast luci-app-adblock-fast luci-i18n-adblock-fast-zh-tw

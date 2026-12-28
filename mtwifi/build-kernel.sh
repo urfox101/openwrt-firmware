@@ -1,0 +1,71 @@
+#!/bin/sh
+# Compile the kernel, its modules and the few programs that need them. Everything else comes from OpenWrt.
+# Usage: build-kernel.sh <prepared openwrt directory> <device> <toolchain directory> <output directory>
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+src=$(cd "$1" && pwd)
+device=$2
+toolchain=$(cd "$3" && pwd)
+mkdir -p "$4"
+out=$(cd "$4" && pwd)
+case $device in
+ea0326gmp) profile=nokia_ea0326gmp ;;
+re-cp-03) profile=jdcloud_re-cp-03 ;;
+*) echo "unknown device $device"; exit 1 ;;
+esac
+list() { sed -e '/^#/d' "$here/config/$1" | tr '\n' ' '; }
+modules=$(list modules)
+programs=$(list programs)
+dirs=$(list directories)
+
+cd "$src"
+jobs=$(nproc)
+# First quietly in parallel; after an error once more with one job, so the reason is readable.
+build() { make -j"$jobs" "$@" || make -j1 V=s "$@"; }
+
+rm -f .config
+./scripts/ext-toolchain.sh --toolchain "$toolchain" --overwrite-config --config mediatek/filogic
+{
+	echo "CONFIG_TARGET_mediatek_filogic_DEVICE_$profile=y"
+	echo "CONFIG_CCACHE=y"
+	sed '/^#/d' "$here/config/driver" "$here/config/driver-$device"
+	for p in $modules $programs; do echo "CONFIG_PACKAGE_$p=m"; done
+} >> .config
+make defconfig
+missing=0
+for p in $modules $programs; do
+	grep -Eq "^CONFIG_PACKAGE_$p=[my]" .config || { echo "::error::$p cannot be selected"; missing=1; }
+done
+for o in $(sed '/^#/d' "$here/config/driver" "$here/config/driver-$device"); do
+	grep -qxF "$o" .config || { echo "::error::$o was not taken"; missing=1; }
+done
+[ "$missing" = 0 ] || exit 1
+
+echo "::group::Tools"; build tools/install; touch .tools-ready; echo "::endgroup::"
+echo "::group::Toolchain"; build toolchain/install; echo "::endgroup::"
+echo "::group::Kernel modules"; build target/compile; echo "::endgroup::"
+for d in $dirs; do echo "::group::$d"; build "package/$d/compile"; echo "::endgroup::"; done
+echo "::group::Kernel image"
+linux=$(echo "$src"/build_dir/target-*/linux-mediatek_filogic)
+version=$(echo "$linux"/linux-[0-9]*)
+PATH="$src/staging_dir/host/bin:$PATH" make -C target/linux/mediatek TOPDIR="$src" INCLUDE_DIR="$src/include" TARGET_BUILD=1 "$version/.image"
+make target/linux/dtb
+echo "::endgroup::"
+
+rm -rf "${out:?}"/*
+mkdir -p "$out/kernel/dts" "$out/packages"
+cp "$linux/Image" "$linux"/image-*.dtb "$out/kernel/"
+# The same as "kernel-bin | gzip", the recipe of both devices.
+gzip -9nc "$linux/Image" > "$out/kernel/$profile-kernel.bin"
+cp "$version/.config" "$out/kernel/config"
+cp staging_dir/target-*/kernel.version "$out/kernel/version"
+for p in $modules $programs; do
+	f=$(find bin -name "$p-[0-9]*.apk" -o -name "$p[0-9]*-[0-9]*.apk")
+	[ -n "$f" ] || { echo "::error::no package $p"; missing=1; }
+done
+[ "$missing" = 0 ] || exit 1
+# Whatever was compiled on the way and exists at OpenWrt too is not needed.
+find bin -name 'kernel-[0-9]*.apk' -exec cp {} "$out/packages/" \;
+find bin -name 'kmod-*.apk' -exec cp {} "$out/packages/" \;
+for p in $programs; do find bin \( -name "$p-[0-9]*.apk" -o -name "$p[0-9]*-[0-9]*.apk" \) -exec cp {} "$out/packages/" \;; done
+ls -la "$out/kernel" "$out/packages"

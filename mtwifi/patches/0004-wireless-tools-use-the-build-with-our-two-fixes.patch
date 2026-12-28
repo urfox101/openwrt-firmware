@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: stevenke1981 <49631723+stevenke1981@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 01:00:17 +0800
+Subject: [PATCH] wireless-tools: use the build with our two fixes
+
+The release is above the one of OpenWrt, so the ImageBuilder takes this build.
+---
+ package/network/utils/wireless-tools/Makefile | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/package/network/utils/wireless-tools/Makefile b/package/network/utils/wireless-tools/Makefile
+index 95d1f5b..24d39dd 100644
+--- a/package/network/utils/wireless-tools/Makefile
++++ b/package/network/utils/wireless-tools/Makefile
+@@ -11,7 +11,7 @@ PKG_NAME:=wireless-tools
+ PKG_CPE_ID:=cpe:/a:wireless_tools_project:wireless_tools
+ PKG_VERSION:=29
+ PKG_MINOR:=
+-PKG_RELEASE:=6
++PKG_RELEASE:=106
+ 
+ PKG_SOURCE:=wireless_tools.$(PKG_VERSION)$(PKG_MINOR).tar.gz
+ PKG_SOURCE_URL:=https://hewlettpackard.github.io/wireless-tools
+-- 
+2.55.0.windows.5
+

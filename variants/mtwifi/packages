@@ -1,0 +1,9 @@
+# The driver of MediaTek with hardware NAT and EasyMesh.
+luci-app-mtwifi-cfg luci-app-turboacc-mtk luci-app-eqos-mtk
+luci-app-channels luci-app-ea0326gmp-easymesh
+--
+kmod-mt_wifi mtwifi-cfg-ucode wireless-tools iwinfo-ucode l1util kvcedit
+hnat-detect mtk-smp mtkhqos_util switch mii_mgr kmod-tcp-bbr
+meshd iputils-arping jshn
+tc-tiny kmod-sched-core kmod-ifb
+-wpad-basic-mbedtls -kmod-mt7915e

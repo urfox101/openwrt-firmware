@@ -1,0 +1,25 @@
+#!/bin/sh /etc/rc.common
+# After the network and the LEDs. Does nothing unless the router mode asks for it.
+START=97
+STOP=10
+USE_PROCD=1
+
+wanted() {
+	[ "$(uci -q get routermode.main.mode)" = router ] && [ "$(uci -q get routermode.main.auto_wan)" != 0 ]
+}
+
+# Without an instance here, procd also ends one that is still running.
+start_service() {
+	wanted || return 0
+	procd_open_instance
+	procd_set_param command /usr/sbin/wan-detect watch
+	procd_set_param respawn 3600 5 5
+	procd_set_param stderr 1
+	# A test of the ports takes up to four seconds.
+	procd_set_param term_timeout 10
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger routermode
+}

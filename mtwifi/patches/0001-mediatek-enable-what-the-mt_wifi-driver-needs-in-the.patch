@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: stevenke1981 <49631723+stevenke1981@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 01:00:17 +0800
+Subject: [PATCH] mediatek: enable what the mt_wifi driver needs in the kernel
+
+The driver and its tools use the wireless extensions. The hardware NAT module needs conntrack and the NETSYS V2 option.
+---
+ target/linux/generic/config-6.12          | 10 +++++-----
+ target/linux/mediatek/filogic/config-6.12 | 13 +++++++++++++
+ 2 files changed, 18 insertions(+), 5 deletions(-)
+
+diff --git a/target/linux/generic/config-6.12 b/target/linux/generic/config-6.12
+index 4385d93..1c6f2e9 100644
+--- a/target/linux/generic/config-6.12
++++ b/target/linux/generic/config-6.12
+@@ -7674,13 +7674,13 @@ CONFIG_WATCHDOG_OPEN_TIMEOUT=0
+ # CONFIG_WDAT_WDT is not set
+ # CONFIG_WDTPCI is not set
+ # CONFIG_WERROR is not set
+-# CONFIG_WEXT_CORE is not set
+-# CONFIG_WEXT_PRIV is not set
+-# CONFIG_WEXT_PROC is not set
+-# CONFIG_WEXT_SPY is not set
++CONFIG_WEXT_CORE=y
++CONFIG_WEXT_PRIV=y
++CONFIG_WEXT_PROC=y
++CONFIG_WEXT_SPY=y
+ # CONFIG_WIREGUARD is not set
+ CONFIG_WIRELESS=y
+-# CONFIG_WIRELESS_EXT is not set
++CONFIG_WIRELESS_EXT=y
+ # CONFIG_WIZNET_W5100 is not set
+ # CONFIG_WIZNET_W5300 is not set
+ # CONFIG_WL1251 is not set
+diff --git a/target/linux/mediatek/filogic/config-6.12 b/target/linux/mediatek/filogic/config-6.12
+index 1fae94f..e1ce737 100644
+--- a/target/linux/mediatek/filogic/config-6.12
++++ b/target/linux/mediatek/filogic/config-6.12
+@@ -258,6 +258,8 @@ CONFIG_MDIO_DEVRES=y
+ CONFIG_MEDIATEK_2P5GE_PHY=y
+ CONFIG_MEDIATEK_GE_PHY=y
+ CONFIG_MEDIATEK_GE_SOC_PHY=y
++CONFIG_MEDIATEK_NETSYS_V2=y
++# CONFIG_MEDIATEK_NETSYS_V3 is not set
+ CONFIG_MEDIATEK_WATCHDOG=y
+ CONFIG_MESSAGE_LOGLEVEL_DEFAULT=7
+ CONFIG_MFD_AIROHA_AN8855=y
+@@ -312,6 +314,11 @@ CONFIG_MTK_TIMER=y
+ CONFIG_MUTEX_SPIN_ON_OWNER=y
+ CONFIG_NEED_DMA_MAP_STATE=y
+ CONFIG_NEED_SG_DMA_LENGTH=y
++CONFIG_NETFILTER=y
++CONFIG_NETFILTER_INGRESS=y
++CONFIG_NETFILTER_XTABLES=m
++CONFIG_NETFILTER_XT_NAT=m
++CONFIG_NETFILTER_XT_TARGET_MASQUERADE=m
+ # CONFIG_NET_AIROHA is not set
+ CONFIG_NET_DEVLINK=y
+ CONFIG_NET_DSA=y
+@@ -323,11 +330,17 @@ CONFIG_NET_DSA_TAG_MTK=y
+ CONFIG_NET_EGRESS=y
+ CONFIG_NET_FLOW_LIMIT=y
+ CONFIG_NET_INGRESS=y
++# CONFIG_NET_MEDIATEK_HNAT is not set
+ CONFIG_NET_MEDIATEK_SOC=y
+ CONFIG_NET_MEDIATEK_SOC_WED=y
+ CONFIG_NET_SELFTESTS=y
+ CONFIG_NET_VENDOR_MEDIATEK=y
+ CONFIG_NET_XGRESS=y
++CONFIG_NF_CONNTRACK=y
++CONFIG_NF_DEFRAG_IPV4=y
++CONFIG_NF_FLOW_TABLE=y
++CONFIG_NF_NAT=m
++CONFIG_NF_NAT_MASQUERADE=y
+ CONFIG_NLS=y
+ CONFIG_NO_HZ_COMMON=y
+ CONFIG_NO_HZ_IDLE=y
+-- 
+2.55.0.windows.5
+

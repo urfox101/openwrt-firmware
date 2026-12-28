@@ -1,0 +1,26 @@
+{
+	"ea0326gmp-easymesh": {
+		"description": "EasyMesh agent and controller",
+		"read": {
+			"file": {
+				"/usr/sbin/meshd ctl status": [ "exec" ],
+				"/usr/sbin/meshd-prepare check": [ "exec" ]
+			},
+			"ubus": { "file": [ "exec" ], "luci-rpc": [ "getHostHints" ], "uci": [ "changes", "get" ] },
+			"uci": [ "meshd", "routermode", "wireless" ]
+		},
+		"write": {
+			"file": {
+				"/usr/sbin/meshd ctl approve *": [ "exec" ],
+				"/usr/sbin/meshd ctl join *": [ "exec" ],
+				"/usr/sbin/meshd ctl remove *": [ "exec" ],
+				"/usr/sbin/meshd ctl steering *": [ "exec" ],
+				"/usr/sbin/meshd ctl forget-controller": [ "exec" ],
+				"/usr/sbin/meshd ctl restore": [ "exec" ],
+				"/usr/sbin/meshd-prepare enable": [ "exec" ]
+			},
+			"ubus": { "system": [ "reboot" ], "uci": [ "add", "apply", "confirm", "delete", "set" ] },
+			"uci": [ "meshd" ]
+		}
+	}
+}

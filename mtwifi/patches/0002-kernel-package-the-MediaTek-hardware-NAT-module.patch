@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: stevenke1981 <49631723+stevenke1981@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 01:00:17 +0800
+Subject: [PATCH] kernel: package the MediaTek hardware NAT module
+
+The driver comes with the patches of target/linux/mediatek/patches-6.12.
+---
+ package/kernel/linux/modules/netdevices.mk | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/package/kernel/linux/modules/netdevices.mk b/package/kernel/linux/modules/netdevices.mk
+index 7312b0e..2866537 100644
+--- a/package/kernel/linux/modules/netdevices.mk
++++ b/package/kernel/linux/modules/netdevices.mk
+@@ -2281,6 +2281,24 @@ endef
+ 
+ $(eval $(call KernelPackage,mtk-t7xx))
+ 
++define KernelPackage/mediatek_hnat
++  SUBMENU:=$(NETWORK_DEVICES_MENU)
++  TITLE:=Mediatek HNAT module
++  DEPENDS:=@TARGET_mediatek +kmod-nf-conntrack
++  KCONFIG:= \
++	CONFIG_BRIDGE_NETFILTER=y \
++	CONFIG_NETFILTER_FAMILY_BRIDGE=y \
++	CONFIG_NET_MEDIATEK_HNAT
++  FILES:= \
++        $(LINUX_DIR)/drivers/net/ethernet/mediatek/mtk_hnat/mtkhnat.ko
++endef
++
++define KernelPackage/mediatek_hnat/description
++  Kernel modules for MediaTek HW NAT offloading
++endef
++
++$(eval $(call KernelPackage,mediatek_hnat))
++
+ 
+ define KernelPackage/atlantic
+   SUBMENU:=$(NETWORK_DEVICES_MENU)
+-- 
+2.55.0.windows.5
+

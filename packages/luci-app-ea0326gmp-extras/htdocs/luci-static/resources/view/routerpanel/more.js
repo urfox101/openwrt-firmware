@@ -20,6 +20,7 @@ const GROUPS = [
 	], true ],
 	[ 'diagnose', '診斷', [
 		[ 'admin/status/channel_analysis', 'spectrum', '頻道分析', '看附近有哪些 Wi-Fi，挑比較空的頻道。' ],
+		[ 'admin/status/channels', 'spectrum', '頻道分析', '看附近有哪些 Wi-Fi，挑比較空的頻道。' ],
 		[ 'admin/status/realtime', 'realtime', '即時流量', '看目前的網路流量和系統負載。' ],
 		[ 'admin/network/diagnostics', 'diagnose', '連線測試', 'Ping、路徑追蹤和 DNS 查詢。' ],
 		[ 'admin/status/logs', 'logs', '系統紀錄', '找出斷線或錯誤的原因。' ]

@@ -1,0 +1,3 @@
+--
+kmod-leds-ws2812b
+-kmod-mt7986-firmware -mt7986-wo-firmware

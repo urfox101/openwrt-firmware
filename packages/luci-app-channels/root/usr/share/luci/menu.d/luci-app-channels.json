@@ -1,0 +1,8 @@
+{
+	"admin/status/channels": {
+		"title": "頻道分析",
+		"order": 7,
+		"action": { "type": "view", "path": "routerpanel/channels" },
+		"depends": { "acl": [ "luci-app-channels" ], "uci": { "wireless": { "@wifi-device": { "type": "mtwifi" } } } }
+	}
+}

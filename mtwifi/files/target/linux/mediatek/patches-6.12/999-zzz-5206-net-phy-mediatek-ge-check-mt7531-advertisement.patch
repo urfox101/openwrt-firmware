@@ -1,0 +1,64 @@
+From: urfox101 <364060288+urfox101@users.noreply.github.com>
+Subject: [PATCH] net: phy: mediatek-ge: check the MT7531 advertisement
+
+Seen on the Nokia EA0326GMP: after 3 of about 40 boots the LAN port with
+a cable had 0x0de0 or 0x0de9 in MII_ADVERTISE instead of 0x0de1 and no link.
+Restarting negotiation did not help, writing 0x0de1 did.
+---
+ drivers/net/phy/mediatek/mtk-ge.c | 38 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+--- a/drivers/net/phy/mediatek/mtk-ge.c
++++ b/drivers/net/phy/mediatek/mtk-ge.c
+@@ -158,6 +158,43 @@ static int mt7531_phy_config_init(struct phy_device *phydev)
+ 	return 0;
+ }
+ 
++/* genphy only changes the bits it owns in MII_ADVERTISE and writes the others
++ * back as it read them. Once in a while the read during boot returns a wrong
++ * selector field, which then stays: the link partner is seen, but negotiation
++ * never completes. Check the result and write the whole value if it is off.
++ */
++static int mt7531_phy_config_aneg(struct phy_device *phydev)
++{
++	u16 mask = ADVERTISE_SLCT | ADVERTISE_ALL | ADVERTISE_100BASE4 |
++		   ADVERTISE_PAUSE_CAP | ADVERTISE_PAUSE_ASYM;
++	bool restart = false;
++	int i, ret;
++	u16 adv;
++
++	ret = genphy_config_aneg(phydev);
++	if (ret < 0 || phydev->autoneg != AUTONEG_ENABLE)
++		return ret;
++
++	adv = linkmode_adv_to_mii_adv_t(phydev->advertising) | ADVERTISE_CSMA;
++
++	for (i = 0; i < 3; i++) {
++		ret = phy_read(phydev, MII_ADVERTISE);
++		if (ret < 0)
++			return ret;
++		if ((ret & mask) == adv)
++			break;
++
++		phydev_warn(phydev, "advertisement is 0x%04x, writing 0x%04x\n",
++			    ret, adv);
++		ret = phy_write(phydev, MII_ADVERTISE, adv);
++		if (ret < 0)
++			return ret;
++		restart = true;
++	}
++
++	return restart ? genphy_restart_aneg(phydev) : 0;
++}
++
+ static struct phy_driver mtk_gephy_driver[] = {
+ 	{
+ 		PHY_ID_MATCH_EXACT(MTK_GPHY_ID_MT7530),
+@@ -178,6 +215,7 @@ static struct phy_driver mtk_gephy_driver[] = {
+ 		PHY_ID_MATCH_EXACT(MTK_GPHY_ID_MT7531),
+ 		.name		= "MediaTek MT7531 PHY",
+ 		.config_init	= mt7531_phy_config_init,
++		.config_aneg	= mt7531_phy_config_aneg,
+ 		/* Interrupts are handled by the switch, not the PHY
+ 		 * itself.
+ 		 */

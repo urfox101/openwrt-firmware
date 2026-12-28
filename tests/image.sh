@@ -1,7 +1,7 @@
 #!/bin/sh
-# Usage: tests/image.sh <root of the image> <device>. Runs its own ucode with qemu.
+# Usage: tests/image.sh <root of the image> <device> <variant>. Runs its own ucode with qemu.
 set -eu
-root=$1 device=$2
+root=$1 device=$2 variant=$3
 here=$(cd "$(dirname "$0")/.." && pwd)
 # In a chroot, so files are written and read again at the same place. The image is finished by now.
 sudo cp "$(command -v qemu-aarch64-static)" "$root/qemu"
@@ -10,7 +10,7 @@ sudo cp -r "$here/tests" "$here/packages" "$root/t/"
 [ -e "$root/dev/null" ] || sudo mknod -m 666 "$root/dev/null" c 1 3
 uc() { sudo chroot "$root" /qemu /usr/bin/ucode "$@"; }
 
-uc /t/tests/wifi_test.uc
+[ "$variant" != mt76 ] || uc /t/tests/wifi_test.uc
 for t in "$here"/packages/*/tests/*_test.uc; do
 	p=${t#"$here"/packages/} p=${p%%/*}
 	[ "$device" = ea0326gmp ] || [ "$p" != luci-app-ea0326gmp-router ] || continue
@@ -26,12 +26,34 @@ for f in "$root"/usr/sbin/*; do
 done
 
 pages="home wifi map parental tailscale wireguard switch"
-[ "$device" != ea0326gmp ] || pages="$pages mode mesh guest more adguard protect"
+services="netguard netguard-vpn panel-stats portvlan"
+modules="wireguard tun"
+[ "$device" != ea0326gmp ] || pages="$pages mode guest more adguard protect"
+case $variant in
+mt76)
+	services="$services usteer" modules="$modules mt7915e" foreign=mt_wifi
+	[ "$device" != ea0326gmp ] || pages="$pages mesh"
+	test -x "$root/etc/uci-defaults/05-wifi-from-mtwifi"
+	;;
+mtwifi)
+	pages="$pages easymesh channels" foreign=mt7915e
+	services="$services meshd mtk_smp turboacc portcheck"
+	modules="$modules mt_wifi mtk_warp mtk_warp_proxy conninfra mtkhnat"
+	[ "$device" != ea0326gmp ] || { pages="$pages repeater"; services="$services repeater-link wan-detect"; }
+	# netifd asks the driver for its options with this; an endless loop here means no Wi-Fi at all.
+	sudo timeout 60 chroot "$root" /qemu /usr/bin/ucode /lib/netifd/wireless/mtwifi.sh mtwifi dump | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["name"] == "mtwifi" and d["device"] and d["iface"], d'
+	for f in /usr/sbin/meshd /usr/sbin/switch /usr/sbin/iwpriv; do test -x "$root$f" || { echo "no $f"; exit 1; }; done
+	# Every module has to be made for the one kernel of the image.
+	test "$(ls "$root/lib/modules" | wc -l)" = 1
+	;;
+esac
 for p in $pages; do test -s "$root/www/luci-static/resources/view/routerpanel/$p.js" || { echo "missing $p"; exit 1; }; done
 for f in "$root"/usr/share/luci/menu.d/*.json "$root"/usr/share/rpcd/acl.d/*.json; do python3 -m json.tool "$f" >/dev/null || { echo "$f"; exit 1; }; done
-for s in netguard netguard-vpn panel-stats portvlan usteer; do
+for s in $services; do
 	find "$root/etc/rc.d" -name "S??$s" | grep -q . || { echo "$s is not enabled"; exit 1; }
 done
-test -x "$root/etc/uci-defaults/05-wifi-from-mtwifi"
-for m in mt7915e wireguard tun; do find "$root/lib/modules" -name "$m.ko" | grep -q . || { echo "no $m"; exit 1; }; done
-! find "$root/lib/modules" -name 'mt_wifi.ko' | grep -q .
+for m in $modules; do find "$root/lib/modules" -name "$m.ko" | grep -q . || { echo "no $m"; exit 1; }; done
+! find "$root/lib/modules" -name "$foreign.ko" | grep -q .

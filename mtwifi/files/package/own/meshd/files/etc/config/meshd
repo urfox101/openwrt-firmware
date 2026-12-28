@@ -1,0 +1,35 @@
+config meshd 'main'
+	option enabled '0'
+	# auto, controller (hands out its own Wi-Fi settings) or agent (receives them)
+	option role 'auto'
+	# Receive WPA3 networks as WPA3. With 0 they arrive as WPA2.
+	option wpa3 '1'
+	# Written by meshd itself:
+	#   list approved '02:..'      units that may have the Wi-Fi settings
+	#   option controller '02:..'  the controller this unit is bound to, see `meshd ctl join`
+
+# Agent: connect over Wi-Fi when no cable leads to the LAN.
+# Controller: let agents do that on this band, over a hidden network of its own.
+# Needs a fixed channel: 36 to 48 or from 149.
+config uplink 'uplink'
+	option enabled '0'
+	option band '5g'
+	# Agent: 1 sets the connection up only without a cable to the controller, so with one
+	# the radio keeps its own channel. 0 keeps it ready all the time: a few seconds faster.
+	option on_demand '1'
+
+config steering 'steering'
+	option enabled '0'
+	option dry_run '1'
+	option weak_dbm '-72'
+	option better_by_db '10'
+	option weak_for '20'
+	option quiet_time '300'
+
+# Hand out something else than this unit's own networks:
+#config network
+#	option ssid 'name'
+#	option encryption 'sae-mixed'
+#	option key 'password'
+#	option fronthaul '1'
+#	option backhaul '0'

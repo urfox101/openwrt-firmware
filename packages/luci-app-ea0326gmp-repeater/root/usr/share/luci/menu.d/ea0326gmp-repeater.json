@@ -1,0 +1,10 @@
+{
+	"admin/panel-repeater": {
+		"action": { "type": "alias", "path": "admin/panel-mode/repeater" },
+		"depends": { "acl": [ "ea0326gmp-repeater" ] }
+	},
+	"admin/panel-mode/repeater": {
+		"action": { "type": "view", "path": "routerpanel/repeater" },
+		"depends": { "acl": [ "ea0326gmp-repeater" ] }
+	}
+}

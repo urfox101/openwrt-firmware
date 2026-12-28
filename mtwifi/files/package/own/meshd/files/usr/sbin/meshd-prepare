@@ -1,0 +1,159 @@
+#!/bin/sh
+# Switches the Multi-AP mode of the mt_wifi driver on or off for the next start:
+# MapMode=3 or 0 in both driver profiles. The driver reads it only when it starts,
+# and switching it in a running driver can crash the device, so a restart is needed.
+#
+#   meshd-prepare check|enable|disable   prints one line of JSON
+#   meshd-prepare snapshot               at boot: remembers what the driver started with
+#
+# Exit status: 0 as wanted (check: ready), 1 check: off, 2 restart needed, 3 refused or failed.
+
+ROOT=${MESHD_ROOT:-}   # only for tests
+DIR=$ROOT/etc/wireless/mediatek
+PROFILES="mt7981.dbdc.b0.dat mt7981.dbdc.b1.dat"
+[ ! -e "$DIR/mt7986-ax6000.dbdc.b0.dat" ] || PROFILES="mt7986-ax6000.dbdc.b0.dat mt7986-ax6000.dbdc.b1.dat"
+SAVED=$ROOT/etc/meshd/profiles
+BOOT=$ROOT/var/run/meshd.mapmode
+LOCK=$ROOT/var/lock/mtwifi.lock   # the one the Wi-Fi scripts hold while they write the profiles
+
+# say STATE MODE BOOT_MODE MESSAGE
+say() {
+	printf '{"state":"%s","map_mode":"%s","boot_map_mode":"%s","message":"%s"}\n' "$1" "$2" "$3" "$4"
+}
+
+refuse() {
+	say refused "$(both_modes)" "$(boot_mode)" "$1"
+	exit 3
+}
+
+# Prints the mode of one profile, nothing for a layout we do not know.
+mode_of() {
+	[ -f "$1" ] && [ ! -L "$1" ] || return 1
+	[ "$(grep -c '^Default$' "$1")" = 1 ] || return 1
+	[ "$(grep -c '^[[:space:]]*MapMode[[:space:]]*=' "$1")" = 1 ] || return 1
+	sed -n 's/^MapMode=\([03]\)$/\1/p' "$1"
+}
+
+# "0" or "3" when both agree, "mixed", or nothing when one is unknown.
+both_modes() {
+	local p m all=
+	for p in $PROFILES; do
+		m=$(mode_of "$DIR/$p")
+		[ -n "$m" ] || return 0
+		case "$all" in ''|"$m") all=$m ;; *) echo mixed; return 0 ;; esac
+	done
+	echo "$all"
+}
+
+boot_mode() { head -n 1 "$BOOT" 2>/dev/null; }
+
+# The profiles contain the Wi-Fi keys. Also puts right what older versions left.
+protect() {
+	local p
+	[ -d "$SAVED" ] || return 0
+	chmod 700 "${SAVED%/*}" "$SAVED" || return 1
+	for p in "$SAVED"/*; do
+		[ ! -f "$p" ] || chmod 600 "$p" || return 1
+	done
+}
+
+snapshot() {
+	local m
+	protect
+	[ ! -e "$BOOT" ] || return 0
+	# The driver goes by the first profile.
+	m=$(mode_of "$DIR/${PROFILES%% *}")
+	mkdir -p "${BOOT%/*}"
+	echo "${m:-unknown}" > "$BOOT.new" && mv "$BOOT.new" "$BOOT"
+}
+
+repeater_active() {
+	[ "$(uci -q get wireless.repeater.mode)" = sta ] || return 1
+	case "$(uci -q get wireless.repeater.disabled)" in 1|on|true|yes|enabled) return 1 ;; esac
+	return 0
+}
+
+# Writes the changed copy of a profile next to it.
+prepare() {
+	local file=$DIR/$1 new=$DIR/.$1.meshd-new
+	rm -f "$new"
+	cp -p "$file" "$new" || return 1
+	sed "s/^MapMode=[03]\$/MapMode=$2/" "$file" > "$new" || return 1
+	# Nothing but that line may differ.
+	[ "$(mode_of "$new")" = "$2" ] || return 1
+	[ "$(grep -v '^MapMode=' "$file" | md5sum)" = "$(grep -v '^MapMode=' "$new" | md5sum)" ]
+}
+
+discard() {
+	local p
+	for p in $PROFILES; do rm -f "$DIR/.$p.meshd-new"; done
+}
+
+change() {
+	local want=$1 p
+	mkdir -p "$SAVED" "${LOCK%/*}" && protect || refuse "無法建立備份目錄"
+	exec 9>>"$LOCK"
+	flock -x 9 || refuse "無法取得 Wi-Fi 設定的鎖定"
+	[ -n "$(both_modes)" ] || refuse "驅動程式設定檔的格式不明，沒有變更"
+	for p in $PROFILES; do
+		[ -e "$SAVED/$p.orig" ] && continue
+		( umask 077; rm -f "$SAVED/$p.new"; cat "$DIR/$p" > "$SAVED/$p.new" ) && mv "$SAVED/$p.new" "$SAVED/$p.orig" || refuse "無法備份驅動程式設定檔"
+	done
+	for p in $PROFILES; do
+		prepare "$p" "$want" || { discard; refuse "無法寫入驅動程式設定檔，沒有變更"; }
+	done
+	sync
+	for p in $PROFILES; do
+		mv "$DIR/.$p.meshd-new" "$DIR/$p" || { discard; refuse "只寫入了一部分，請再執行一次"; }
+	done
+	sync
+}
+
+report() {
+	local now=$(both_modes) boot=$(boot_mode)
+	if [ -z "$now" ]; then
+		say unknown "" "$boot" "驅動程式設定檔的格式不明"
+		return 3
+	elif [ "$now" = mixed ]; then
+		say incomplete "$now" "$boot" "兩個設定檔不一致，請再執行一次 enable 或 disable"
+		return 3
+	elif [ -z "$boot" ]; then
+		say unknown "$now" "" "尚未記錄開機時的驅動模式"
+		return 3
+	elif [ "$now" != "$boot" ]; then
+		say restart-needed "$now" "$boot" "需要重新開機才會生效"
+		return 2
+	elif [ "$now" = 3 ]; then
+		say ready "$now" "$boot" "已準備好"
+		return 0
+	fi
+	say off "$now" "$boot" "未啟用"
+	return 1
+}
+
+case "$1" in
+	snapshot)
+		snapshot
+		;;
+	check)
+		report
+		;;
+	enable)
+		repeater_active && refuse "中繼模式使用中，請先關閉"
+		snapshot
+		[ "$(both_modes)" = 3 ] || change 3
+		report
+		;;
+	disable)
+		snapshot
+		[ "$(both_modes)" = 0 ] || change 0
+		report
+		rc=$?
+		[ $rc = 1 ] && rc=0
+		exit $rc
+		;;
+	*)
+		echo "usage: meshd-prepare check|enable|disable|snapshot" >&2
+		exit 3
+		;;
+esac

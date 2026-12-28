@@ -1,24 +1,32 @@
 #!/bin/sh
 # Assemble an image with the official ImageBuilder of OpenWrt.
-# Usage: build.sh <ea0326gmp|re-cp-03> <imagebuilder directory> <output directory>
+# Usage: build.sh <ea0326gmp|re-cp-03> <mtwifi|mt76> <imagebuilder directory> <output directory>
+# mtwifi needs an ImageBuilder that went through mtwifi/graft.sh.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 device=$1
-ib=$(cd "$2" && pwd)
-mkdir -p "$3"
-out=$(cd "$3" && pwd)
+variant=$2
+ib=$(cd "$3" && pwd)
+mkdir -p "$4"
+out=$(cd "$4" && pwd)
 case $device in
 ea0326gmp) profile=nokia_ea0326gmp ;;
 re-cp-03) profile=jdcloud_re-cp-03 ;;
 *) echo "unknown device $device"; exit 1 ;;
 esac
 
-# Both lists: our packages above "--", those of OpenWrt below. No arguments of make may hold line breaks.
-theirs() { for f in "$here/common/packages" "$here/devices/$device/packages"; do sed -e '1,/^--$/d' -e '/^#/d' "$f"; done; }
-own=""
-for f in "$here/common/packages" "$here/devices/$device/packages"; do
+[ -d "$here/variants/$variant" ] || { echo "unknown variant $variant"; exit 1; }
+
+# In each list our packages are above "--", those of OpenWrt below. No arguments of make may hold line breaks.
+lists="$here/common/packages $here/devices/$device/packages $here/variants/$variant/packages"
+[ ! -f "$here/variants/$variant/$device.packages" ] || lists="$lists $here/variants/$variant/$device.packages"
+own="" packages=""
+for f in $lists; do
 	own="$own $(sed -e '/^#/d' -e '/^--$/,$d' "$f")"
+	packages="$packages $(sed -e '1,/^--$/d' -e '/^#/d' "$f")"
 done
+packages=$(echo $packages)
+disabled=$(cat "$here/variants/$variant/disabled-services" 2>/dev/null || true)
 
 files=$ib/files
 rm -rf "$files"
@@ -30,14 +38,14 @@ for p in $own; do
 	[ ! -d "$dir/root" ] || cp -a "$dir/root/." "$files/"
 	[ ! -d "$dir/ucode" ] || cp -a "$dir/ucode/." "$files/usr/share/ucode/luci/"
 done
-for d in etc lib usr; do cp -a "$here/common/$d" "$files/"; done
+for d in etc lib; do cp -a "$here/common/$d" "$files/"; done
+cp -a "$here/variants/$variant/files/." "$files/"
 [ ! -d "$here/devices/$device/files" ] || cp -a "$here/devices/$device/files/." "$files/"
 for d in etc/init.d etc/uci-defaults usr/sbin; do
 	[ ! -d "$files/$d" ] || find "$files/$d" -type f -exec chmod 755 {} +
 done
 
-packages=$(echo $(theirs))
-make -C "$ib" image PROFILE="$profile" FILES="$files" PACKAGES="$packages" EXTRA_IMAGE_NAME=stevenke
+make -C "$ib" image PROFILE="$profile" FILES="$files" PACKAGES="$packages" DISABLED_SERVICES="$disabled" EXTRA_IMAGE_NAME="stevenke-$variant"
 cp "$ib"/bin/targets/mediatek/filogic/*"$profile"* "$out/"
 
 cd "$out"

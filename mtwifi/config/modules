@@ -1,0 +1,8 @@
+# Kernel modules of the images. The official ones do not fit our kernel.
+kmod-conninfra kmod-mediatek_hnat kmod-warp kmod-mt_wifi
+kmod-crypto-hw-safexcel kmod-gpio-button-hotplug kmod-leds-gpio kmod-leds-ws2812b
+kmod-nf-conntrack-netlink kmod-nf-nathelper kmod-nft-bridge kmod-nft-core kmod-nft-fib kmod-nft-nat kmod-nft-offload
+kmod-ppp kmod-pppoe kmod-tun kmod-wireguard kmod-dummy kmod-sched-core kmod-ifb kmod-tcp-bbr kmod-zram
+# Not in the images; they can be installed later from the packages of the build.
+kmod-nft-tproxy kmod-nft-socket kmod-nft-netdev kmod-nft-queue kmod-nf-nathelper-extra
+kmod-macvlan kmod-veth kmod-br-netfilter kmod-inet-diag kmod-tcp-bbr kmod-ipip kmod-gre kmod-vxlan

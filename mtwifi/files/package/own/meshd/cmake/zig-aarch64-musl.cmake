@@ -1,0 +1,14 @@
+# Cross build for the router with "python -m ziglang". For checks and quick
+# trials; firmware images use the OpenWrt toolchain.
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(MESHD_ZIG_DIR ${CMAKE_CURRENT_LIST_DIR}/zig)
+if(CMAKE_HOST_WIN32)
+	set(MESHD_ZIG_SUFFIX ".cmd")
+endif()
+set(CMAKE_C_COMPILER ${MESHD_ZIG_DIR}/cc${MESHD_ZIG_SUFFIX})
+set(CMAKE_CXX_COMPILER ${MESHD_ZIG_DIR}/c++${MESHD_ZIG_SUFFIX})
+set(CMAKE_AR ${MESHD_ZIG_DIR}/ar${MESHD_ZIG_SUFFIX} CACHE FILEPATH "")
+set(CMAKE_RANLIB ${MESHD_ZIG_DIR}/ranlib${MESHD_ZIG_SUFFIX} CACHE FILEPATH "")
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)

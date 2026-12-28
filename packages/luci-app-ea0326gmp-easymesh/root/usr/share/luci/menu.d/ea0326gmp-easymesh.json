@@ -1,0 +1,8 @@
+{
+	"admin/panel-easymesh": {
+		"title": "EasyMesh",
+		"order": 4,
+		"action": { "type": "view", "path": "routerpanel/easymesh" },
+		"depends": { "acl": [ "ea0326gmp-easymesh" ] }
+	}
+}
