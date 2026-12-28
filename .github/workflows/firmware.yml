@@ -44,6 +44,12 @@ jobs:
           { grep -rlE '^#!/bin/sh' common packages devices variants --exclude-dir=htdocs; ls build.sh mtwifi/*.sh; } |
             xargs shellcheck -s dash -S warning -e SC2034,SC2155,SC3043,SC1007,SC2046,SC2100
 
+      - name: Test appguard with sanitizers
+        run: |
+          cmake -S mtwifi/files/package/own/appguard -B /tmp/appguard -DAPPGUARD_SANITIZE=ON -DAPPGUARD_WERROR=ON
+          cmake --build /tmp/appguard -j 4
+          ctest --test-dir /tmp/appguard --output-on-failure
+
       - name: Patches of the source tree
         run: |
           git clone -q --depth 1 -b "v${{ steps.version.outputs.version }}" https://github.com/openwrt/openwrt.git openwrt
@@ -168,7 +174,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential gawk gettext libncurses-dev python3-setuptools rsync unzip wget zstd file qemu-user-static nftables
+          sudo apt-get install -y --no-install-recommends build-essential gawk gettext libncurses-dev python3-setuptools rsync unzip wget zstd file qemu-user-static nftables linux-modules-extra-$(uname -r)
 
       - name: ImageBuilder
         run: |

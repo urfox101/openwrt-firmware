@@ -4,6 +4,7 @@
  *
  *   netguard run         the service
  *   netguard dns <dir>   write one dnsmasq configuration per filtered person
+ *   netguard apps <file> write the rules of appguard, no file without a person
  *   netguard vpn         load or remove the rules of the VPN devices
  *   netguard clear       remove the rules; those of the VPN stay while it must not leak
  *
@@ -22,16 +23,19 @@ const STATE = '/etc/netguard/state.json';
 const LOADED = '/var/run/netguard.nft';
 const LOADED_VPN = '/var/run/netguard-vpn.nft';
 const ERRORS = '/var/run/netguard.err';
+const APPGUARD = '/usr/sbin/appguard';
+const USAGE = '/var/run/appguard.json';
 const HNAT = '/sys/kernel/debug/hnat/hook_toggle';
 const CONNTRACK = '/proc/net/nf_conntrack';
 
 const log = s => system([ 'logger', '-t', 'netguard', s ]);
 const uci = cursor();
 
+let apps = [];
+try { apps = json(readfile('/usr/share/netguard/apps.json')); } catch (e) { }
+
 function load_config() {
 	uci.unload();
-	let apps = [];
-	try { apps = json(readfile('/usr/share/netguard/apps.json')); } catch (e) { }
 	return rules.config(uci, apps);
 }
 
@@ -119,6 +123,12 @@ if (ARGV[0] == 'dns') {
 		}
 	exit(0);
 }
+if (ARGV[0] == 'apps') {
+	const cfg = load_config();
+	if (length(cfg.persons))
+		writefile(ARGV[1], rules.appguard(cfg, apps));
+	exit(0);
+}
 if (ARGV[0] == 'vpn')
 	exit(load_vpn(load_config(), false) ? 0 : 1);
 if (ARGV[0] == 'clear') {
@@ -128,7 +138,7 @@ if (ARGV[0] == 'clear') {
 	exit(0);
 }
 if (ARGV[0] != 'run') {
-	warn('usage: netguard run|vpn|dns <dir>|clear\n');
+	warn('usage: netguard run|vpn|dns <dir>|apps <file>|clear\n');
 	exit(1);
 }
 
@@ -214,7 +224,7 @@ function find_dns_macs() {
 }
 
 function load_rules() {
-	const env = { lan: lan_device(), wan: wan_devices(), cut: [], dns_macs };
+	const env = { lan: lan_device(), wan: wan_devices(), cut: [], dns_macs, inspect: !!access(APPGUARD) };
 	const text = rules.nft(cfg, env), old = readfile(LOADED) ?? '';
 	const tunnel = load_vpn(cfg, false);
 	if (text == old && table_there('netguard')) {
@@ -259,9 +269,11 @@ function count() {
 
 function status() {
 	const now = time(), t = localtime(now), verdicts = judge(), persons = {};
+	let usage = {};
+	try { usage = json(readfile(USAGE)); } catch (e) { }
 	for (let p in cfg.persons) {
 		const u = user(p.id), v = verdicts[p.id];
-		persons[p.id] = { ...v, used: u.used, limit: rules.limit_of(p, t), until: v.until ?? (v.reason in [ 'ok', 'quiet' ] ? rules.next_change(p, now) : null) };
+		persons[p.id] = { ...v, used: u.used, limit: rules.limit_of(p, t), until: v.until ?? (v.reason in [ 'ok', 'quiet' ] ? rules.next_change(p, now) : null), apps: usage[`${p.n}`] ?? {} };
 	}
 	/* Software offloading takes connections past the rules, so limits would not end them. */
 	const soft = uci.get_first('firewall', 'defaults', 'flow_offloading') == '1' || uci.get('turboacc', 'config', 'fastpath') in [ 'flow_offloading', 'fast_classifier', 'shortcut_fe_cm' ];

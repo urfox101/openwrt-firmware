@@ -13,6 +13,8 @@ export const NO_OFFLOAD = 0x80;
 const CUT = 0x100;		/* connection mark: refused, drop the answers too */
 export const VPN = 0x200;	/* packet mark: leave through the VPN */
 export const DNS_PORT = 5300;	/* plus the number of the person */
+export const QUEUE = 5300;	/* the same */
+export const FORBIDDEN = 0x400;	/* packet mark: appguard has recognised something this person may not use */
 
 const FAMILY_DNS = [ '94.140.14.15', '94.140.15.16' ];	/* AdGuard DNS family protection */
 const PRIVATE4 = '{ 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 }';
@@ -43,6 +45,7 @@ export function is_net4(s) {
 	const p = line(s) ? split(s, '/') : [];
 	return length(p) in [ 1, 2 ] && is_ip4(p[0]) && (length(p) == 1 || match(p[1], /^[0-9]{1,2}$/) != null && int(p[1], 10) > 0 && int(p[1], 10) < 33);
 };
+const is_net6 = s => line(s) && match(s, /^[0-9a-f]{1,4}:[0-9a-f:]{1,34}\/[0-9]{1,3}$/) != null;
 export function is_domain(s) {
 	return line(s) && length(s) < 254 && match(s, /^([A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.)+[A-Za-z][A-Za-z0-9-]{0,61}[A-Za-z0-9]$/) != null;
 };
@@ -88,7 +91,7 @@ export function config(uci, apps) {
 	const by_id = {}, persons = [], quiet = {}, taken = {};
 
 	for (let a in apps ?? [])
-		by_id[a.id] = a.domains;
+		by_id[a.id] = a;
 
 	uci.foreach('netguard', 'quiet', s => {
 		const rule = { days: map(filter(list(s.day), d => line(d) && match(d, /^[0-6]$/)), d => int(d, 10)), from: minutes(s.from), to: minutes(s.to) };
@@ -104,16 +107,18 @@ export function config(uci, apps) {
 		const mine = filter(macs(s.mac), x => !taken[x]);
 		for (let x in mine)
 			taken[x] = true;
-		const block = [];
-		for (let id in list(s.app))
-			push(block, ...(by_id[id] ?? []));
-		push(block, ...map(filter(list(s.site), is_domain), lc));
+		const mine_apps = filter(uniq(list(s.app)), id => by_id[id]), sites = map(filter(list(s.site), is_domain), lc);
+		const block = [ ...sites ], nets = [];
+		for (let id in mine_apps) {
+			push(block, ...by_id[id].domains);
+			push(nets, ...(by_id[id].nets ?? []));
+		}
 		const family = s.filter == 'family';
 		push(persons, {
 			id: s['.name'], n: int(m[1], 10), name: s.name ?? s['.name'], macs: mine,
 			limit_weekday: amount(s.limit_weekday), limit_weekend: amount(s.limit_weekend),
 			quiet: quiet[s['.name']] ?? [], family, block: sort(uniq(block)),
-			filtered: family || length(block) > 0
+			apps: mine_apps, sites, nets: sort(uniq(nets)), filtered: family || length(block) > 0
 		});
 	});
 
@@ -192,11 +197,12 @@ export function next_change(person, now) {
 const quoted = names => join(', ', map(filter(names, n => line(n) && match(n, /^[A-Za-z0-9_.@-]{1,15}$/)), n => `"${n}"`));
 const set_of = (name, kind, items, extra) => `	set ${name} {\n		type ${kind}\n${extra ?? ''}${length(items) ? `		elements = { ${join(', ', items)} }\n` : ''}	}\n`;
 
-/* env: { lan: device, wan: [ devices ], cut: [ MACs that are offline now ], dns_macs: [ MACs of the name servers at home ] } */
+/* env: { lan: device, wan: [ devices ], cut: [ MACs that are offline now ], dns_macs: [ MACs of the name servers at home ],
+ * inspect: appguard looks at the first packets of each connection } */
 export function nft(cfg, env) {
 	const lan = quoted([ env.lan ]), wan = quoted(env.wan), any = length(cfg.persons) > 0;
 	const hex = v => sprintf('0x%08x', v);
-	let sets = '', counters = '', chains = '', out = '', dns = '', o = '';
+	let sets = '', counters = '', chains = '', out = '', dns = '', inspect = '', o = '';
 
 	for (let p in cfg.persons) {
 		sets += set_of(`p${p.n}`, 'ether_addr', p.macs);
@@ -208,6 +214,17 @@ export function nft(cfg, env) {
 			chains += `		meta l4proto { tcp, udp } th dport 853 jump refuse\n		ip daddr ${DOH4} meta l4proto { tcp, udp } th dport 443 jump refuse\n		ip6 daddr ${DOH6} meta l4proto { tcp, udp } th dport 443 jump refuse\n`;
 			chains += `		meta l4proto { gre, esp } jump refuse\n		meta l4proto { tcp, udp } th dport ${VPN_PORTS} jump refuse\n`;
 			dns += `		iifname ${lan} ether saddr @p${p.n} meta l4proto { tcp, udp } th dport 53 redirect to :${DNS_PORT + p.n}\n`;
+		}
+		const net4 = filter(p.nets, is_net4), net6 = filter(p.nets, is_net6);
+		if (length(net4))
+			chains += `		ip daddr { ${join(', ', net4)} } jump refuse\n`;
+		if (length(net6))
+			chains += `		ip6 daddr { ${join(', ', net6)} } jump refuse\n`;
+		if (env.inspect) {
+			/* QUIC hides the name of the server; without it apps and browsers use TLS, which shows it. */
+			if (length(p.block))
+				chains += '		udp dport 443 jump refuse\n';
+			inspect += `		ether saddr @p${p.n} queue flags bypass to ${QUEUE + p.n}\n`;
 		}
 		chains += '	}\n';
 	}
@@ -236,6 +253,11 @@ export function nft(cfg, env) {
 	if (cfg.scan_ban && wan)
 		o += `		iifname { ${wan} } ct state new ip saddr @ban4 counter name banned drop\n`;
 	o += '	}\n';
+
+	/* The first packets of a connection tell where it goes. Behind all the rules above,
+	 * because a queue ends this hook; what it marked is refused by the next one. */
+	if (inspect)
+		o += `	chain inspect {\n		type filter hook forward priority filter - 9; policy accept;\n		iifname != ${lan} accept\n		oifname ${lan} accept\n		meta l4proto != tcp accept\n		ct original packets > 15 accept\n${inspect}	}\n	chain inspected {\n		type filter hook forward priority filter - 8; policy accept;\n		meta mark & ${hex(FORBIDDEN)} != 0 jump refuse\n	}\n`;
 
 	if (cfg.scan_ban && wan)
 		o += `	chain input {\n		type filter hook input priority filter - 10; policy accept;\n		iifname { ${wan} } ct state new jump knock\n	}\n	chain knock {\n${join('', map(cfg.friends, x => `		ip saddr ${x} accept\n`))}${join('', map(cfg.open, x => `		tcp dport ${x} accept\n`))}${join('', map(cfg.open_udp ?? [], x => `		udp dport ${x} accept\n`))}		ip saddr @ban4 counter name banned drop\n		tcp flags & (fin | syn | rst | ack) == syn update @scan4 { ip saddr limit rate over 20/minute burst 20 packets } add @ban4 { ip saddr } counter name banned drop\n	}\n`;
@@ -278,6 +300,20 @@ export function nft_vpn(cfg, env) {
 		+ `	chain input {\n		type filter hook input priority filter - 11; policy accept;\n		iifname ${lan} ${who}meta nfproto ipv6 meta l4proto { tcp, udp } th dport 53 jump refuse\n${block_local_dns4}	}\n`
 		+ (length(v.dns) ? `	chain dns {\n		type nat hook prerouting priority dstnat - 4; policy accept;\n		iifname ${lan} ${who}meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 dnat ip to ${v.dns[0]}\n	}\n` : '')
 		+ `	chain route {\n		type filter hook prerouting priority mangle; policy accept;\n		iifname ${lan} ${who}meta nfproto ipv4 jump via_vpn\n	}\n	chain via_vpn {\n		meta l4proto { tcp, udp } th dport 53 meta mark set meta mark | ${mark} return\n		ip daddr != ${bypass} meta mark set meta mark | ${mark}\n	}\n}\n`;
+};
+
+/* What appguard has to know. Persons without a ban are in it as well: the page shows what they use. */
+export function appguard(cfg, apps) {
+	let o = '';
+	for (let a in apps)
+		if (match(a.id, /^[a-z0-9-]+$/))
+			o += `app ${a.id} ${join(' ', filter(a.domains, is_domain))}\n`;
+	for (let p in cfg.persons) {
+		o += `person ${p.n} ${join(' ', p.apps)}\n`;
+		if (length(p.sites))
+			o += `site ${p.n} ${join(' ', p.sites)}\n`;
+	}
+	return o;
 };
 
 /* A small dnsmasq for one person; everything else is left to the main one. */

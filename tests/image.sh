@@ -10,7 +10,8 @@ sudo cp -r "$here/tests" "$here/packages" "$root/t/"
 [ -e "$root/dev/null" ] || sudo mknod -m 666 "$root/dev/null" c 1 3
 uc() { sudo chroot "$root" /qemu /usr/bin/ucode "$@"; }
 
-[ "$variant" != mt76 ] || uc /t/tests/wifi_test.uc
+uc /t/tests/wifi_test.uc
+test -x "$root/etc/uci-defaults/05-wifi-driver"
 for t in "$here"/packages/*/tests/*_test.uc; do
 	p=${t#"$here"/packages/} p=${p%%/*}
 	[ "$device" = ea0326gmp ] || [ "$p" != luci-app-ea0326gmp-router ] || continue
@@ -19,10 +20,17 @@ for t in "$here"/packages/*/tests/*_test.uc; do
 	uc "/t/${t#"$here"/}" /tmp/case
 done
 # nft itself has the last word on the rules.
-for x in nft vpn forced plain; do
+for x in nft vpn forced plain inspected chat; do
 	uc -L /t/packages/luci-app-parental/root/usr/share/ucode /t/packages/luci-app-parental/tests/logic_test.uc $x > /tmp/rules.nft
 	sudo nft -c -f /tmp/rules.nft || { echo "rules $x"; exit 1; }
 done
+if [ "$variant" = mtwifi ]; then
+	uc -L /t/packages/luci-app-parental/root/usr/share/ucode /t/packages/luci-app-parental/tests/logic_test.uc chat > /tmp/chat.nft
+	uc -L /t/packages/luci-app-parental/root/usr/share/ucode /t/packages/luci-app-parental/tests/logic_test.uc apps > /tmp/chat.apps
+	cmake -S "$here/mtwifi/files/package/own/appguard" -B /tmp/appguard -DAPPGUARD_TESTS=OFF > /dev/null
+	cmake --build /tmp/appguard
+	sudo sh "$here/tests/appguard.sh" /tmp/appguard/appguard /tmp/chat.nft /tmp/chat.apps
+fi
 # Everything written in ucode has to compile with the modules that are in the image.
 for f in "$root"/usr/sbin/*; do
 	head -n1 "$f" 2>/dev/null | tr -d '\0' | grep -q ucode || continue
@@ -38,19 +46,18 @@ case $variant in
 mt76)
 	services="$services usteer" modules="$modules mt7915e" foreign=mt_wifi
 	[ "$device" != ea0326gmp ] || pages="$pages mesh"
-	test -x "$root/etc/uci-defaults/05-wifi-from-mtwifi"
 	;;
 mtwifi)
 	pages="$pages easymesh channels" foreign=mt7915e
 	services="$services meshd mtk_smp turboacc portcheck"
-	modules="$modules mt_wifi mtk_warp mtk_warp_proxy conninfra mtkhnat"
+	modules="$modules mt_wifi mtk_warp mtk_warp_proxy conninfra mtkhnat nfnetlink_queue nft_queue"
 	[ "$device" != ea0326gmp ] || { pages="$pages repeater"; services="$services repeater-link wan-detect"; }
 	# netifd asks the driver for its options with this; an endless loop here means no Wi-Fi at all.
 	sudo timeout 60 chroot "$root" /qemu /usr/bin/ucode /lib/netifd/wireless/mtwifi.sh mtwifi dump | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 assert d["name"] == "mtwifi" and d["device"] and d["iface"], d'
-	for f in /usr/sbin/meshd /usr/sbin/switch /usr/sbin/iwpriv; do test -x "$root$f" || { echo "no $f"; exit 1; }; done
+	for f in /usr/sbin/meshd /usr/sbin/switch /usr/sbin/iwpriv /usr/sbin/appguard; do test -x "$root$f" || { echo "no $f"; exit 1; }; done
 	# Every module has to be made for the one kernel of the image.
 	test "$(ls "$root/lib/modules" | wc -l)" = 1
 	;;

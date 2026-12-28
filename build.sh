@@ -38,7 +38,7 @@ for p in $own; do
 	[ ! -d "$dir/root" ] || cp -a "$dir/root/." "$files/"
 	[ ! -d "$dir/ucode" ] || cp -a "$dir/ucode/." "$files/usr/share/ucode/luci/"
 done
-for d in etc lib; do cp -a "$here/common/$d" "$files/"; done
+for d in etc lib usr; do cp -a "$here/common/$d" "$files/"; done
 cp -a "$here/variants/$variant/files/." "$files/"
 [ ! -d "$here/devices/$device/files" ] || cp -a "$here/devices/$device/files/." "$files/"
 for d in etc/init.d etc/uci-defaults usr/sbin; do

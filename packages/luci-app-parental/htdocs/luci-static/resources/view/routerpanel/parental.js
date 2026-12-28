@@ -58,6 +58,15 @@ return view.extend({
 		}[s.reason] || [ 'idle', s.reason ];
 	},
 
+	/* What appguard has recognised during the last day, latest first. */
+	used(s) {
+		const seen = s && s.apps || {}, name = id => (this.apps.find(a => a.id === id) || { name: id }).name;
+		const ids = Object.keys(seen).sort((a, b) => seen[b].last - seen[a].last);
+		const part = (label, field) => { const x = ids.filter(i => seen[i][field] > 0).slice(0, 8); return x.length ? `${label}${x.map(name).join('、')}` : null; };
+		const text = [ part('最近用過：', 'count'), part('擋下：', 'blocked') ].filter(x => x).join('。');
+		return text ? h('p', { 'class': 'rp-hint' }, `${text}。`) : null;
+	},
+
 	act(call, id, seconds) {
 		return call(id, seconds).then(s => { this.status = s; this.draw(); }).catch(e => rp.showErrors(this.errors, [ `沒有完成：${e.message}` ]));
 	},
@@ -69,7 +78,7 @@ return view.extend({
 			const btn = (text, fn, extra) => h('button', { 'type': 'button', 'class': `rp-btn ${extra || ''}`, 'aria-label': `${p.name}：${text}`, 'click': fn }, text);
 			return h('div', { 'class': 'rp-person' },
 				h('div', {}, h('strong', {}, p.name), h('p', {}, rp.state(d[0], d[1])),
-					h('span', { 'class': 'rp-hint' }, `${n ? `${n} 個裝置` : '還沒有選裝置'}${s ? `，今天用了 ${span(s.used)}` : ''}${p.filter === 'family' ? '，已過濾成人內容' : ''}`)),
+					h('span', { 'class': 'rp-hint' }, `${n ? `${n} 個裝置` : '還沒有選裝置'}${s ? `，今天用了 ${span(s.used)}` : ''}${p.filter === 'family' ? '，已過濾成人內容' : ''}`), this.used(s)),
 				h('div', { 'class': 'rp-inline' }, s ? [
 					s.reason === 'paused' ? btn('恢復上網', () => this.act(callPause, id, 0), 'rp-btn-go') : btn('暫停上網', () => this.act(callPause, id, -1)),
 					s.reason === 'free' ? btn('結束額外時間', () => this.act(callFree, id, 0)) : null,
@@ -164,7 +173,7 @@ return view.extend({
 			rp.row('平日時間', rp.select('ng-weekday', LIMITS, p.limit_weekday || ''), '星期一到星期五，每天可以上網的總時間。'),
 			rp.row('假日時間', rp.select('ng-weekend', LIMITS, p.limit_weekend || ''), '只計算裝置真的在使用網路的分鐘數。'),
 			rp.row('內容過濾', rp.toggle('ng-family', p.filter === 'family', '擋成人、賭博和危險網站'), 'Google、Bing 和 YouTube 會強制使用安全搜尋。網址查詢會交給 AdGuard 的家庭保護 DNS。'),
-			rp.row('禁止的 App', h('div', {}, groups.map(group))),
+			rp.row('禁止的 App', h('div', {}, groups.map(group)), '禁止 Facebook 時，Messenger 也無法正常使用。同一家公司的服務共用網域，例如禁止 LINE 也會影響 LINE Pay。'),
 			rp.row('禁止的網站', rp.input('ng-site', list(p.site).join(' '), { 'placeholder': 'example.com game.example' }), '多個請用空格分開，子網域也會一起擋。')),
 			h('div', { 'class': 'rp-actions rp-inline' },
 				h('button', { 'type': 'button', 'class': 'rp-btn rp-btn-go', 'click': () => this.save(id) }, '儲存'),

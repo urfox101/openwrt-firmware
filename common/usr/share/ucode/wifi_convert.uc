@@ -1,5 +1,5 @@
 /*
- * Translates /etc/config/wireless of mt_wifi for mac80211.
+ * Translates /etc/config/wireless between mt_wifi and mac80211, both ways.
  *
  * Copyright (C) 2026 stevenke1981
  * SPDX-License-Identifier: Apache-2.0
@@ -34,14 +34,17 @@ export function convert(old, now) {
 	}
 	for (let k, s in old) {
 		const to = radio[type(s.device) == 'array' ? s.device[0] : s.device];
-		/* The hidden links between mesh units go, and so do uplinks: those need a page of the new driver. */
+		/* The hidden links between mesh units go, and so do uplinks and 802.11s: those need a page of the new driver. */
 		if (s['.type'] != 'wifi-iface' || !to || (s.mode ?? 'ap') != 'ap' || index(k, 'meshd_') == 0)
 			continue;
 		const name = replace(k, s.device, to);
 		out[name] = pick(s, AP, { '.type': 'wifi-iface', device: to, mode: 'ap' });
-		/* 802.11k and v belong together, see the Wi-Fi page. */
-		if (s.ieee80211k == '1')
-			out[name] = { ...out[name], ieee80211k: '1', bss_transition: '1' };
+		/* mt_wifi has 802.11k and v in one option, mac80211 in two. */
+		if (s.ieee80211k == '1') {
+			out[name].ieee80211k = '1';
+			if (now[to].type == 'mac80211')
+				out[name].bss_transition = '1';
+		}
 	}
 	return out;
 };

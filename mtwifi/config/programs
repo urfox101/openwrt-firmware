@@ -4,4 +4,4 @@ datconf libkvcutil kvcedit ucode-mod-datconf
 libl1parser l1util ucode-mod-l1parser
 libiwinfo libiwinfo-data ucode-mod-iwinfo iwinfo-ucode wireless-tools
 hnat-detect mtk-smp mtkhqos_util switch mii_mgr
-meshd wan-detect
+meshd wan-detect appguard

@@ -79,6 +79,16 @@ has('narrow vpn bypass uses lan_net', tunnel_lan, '192.168.10.0/24');
 has('narrow vpn bypass includes wg_net', tunnel_lan, '10.3.28.0/24');
 has('killswitch allows wgserver when active', tunnel_lan, 'oifname != { "br-lan", "wgclient", "wgserver" }');
 has('narrow vpn bypass does not exclude 10.0.0.0/8', tunnel_lan, '10.0.0.0/8', false);
+ok('no queue without appguard', index(text, 'queue'), -1);
+const inspected = g.nft(c, { lan: 'br-lan', wan: [], cut: [], inspect: true });
+has('one queue for each person', inspected, 'ether saddr @p2 queue flags bypass to 5302');
+ok('no QUIC only for persons with a ban', length(split(inspected, 'udp dport 443 jump refuse')), 2);
+const chat = g.config(fake({ person_1: { '.type': 'person', mac: 'aa:00:00:00:00:01', app: [ 'telegram', 'line', 'gone' ], site: 'x.example' } }), apps);
+has('addresses of an app', g.nft(chat, { lan: 'br-lan', wan: [] }), 'ip daddr { 149.154.160.0/20');
+has('addresses of an app, ipv6', g.nft(chat, { lan: 'br-lan', wan: [] }), 'ip6 daddr { 2001:67c:4e8::/48');
+const list_of = g.appguard(chat, apps);
+has('apps', list_of, 'app line line.me ');
+has('ban', list_of, 'person 1 telegram line\nsite 1 x.example\n');
 const home = g.config(fake({
 	main: { '.type': 'netguard' },
 	z1: { '.type': 'zone', name: 'lan', network: [ 'lan' ] }, z2: { '.type': 'zone', name: 'wan', network: [ 'wan' ] }, z3: { '.type': 'zone', name: 'pvlan', network: 'vlan20' },
@@ -105,6 +115,6 @@ has('bad site left out', conf, 'no good', false);
 has('family', conf, 'server=94.140.14.15\n');
 has('home names', conf, 'server=/lan/127.0.0.1\n');
 
-if (ARGV[0] == 'nft') print(text); else if (ARGV[0] == 'vpn') print(tunnel); else if (ARGV[0] == 'forced') print(forced); else if (ARGV[0] == 'plain') print(plain); else if (ARGV[0] == 'dns') print(conf);
+if (ARGV[0] == 'inspected') print(inspected); else if (ARGV[0] == 'chat') print(g.nft(chat, { lan: 'br-lan', wan: [], inspect: true })); else if (ARGV[0] == 'apps') print(list_of); else if (ARGV[0] == 'nft') print(text); else if (ARGV[0] == 'vpn') print(tunnel); else if (ARGV[0] == 'forced') print(forced); else if (ARGV[0] == 'plain') print(plain); else if (ARGV[0] == 'dns') print(conf);
 warn(`${n - bad} of ${n} passed\n`);
 exit(bad ? 1 : 0);

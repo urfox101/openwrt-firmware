@@ -20,8 +20,16 @@ dirs=$(list directories)
 
 cd "$src"
 jobs=$(nproc)
-# First quietly in parallel; after an error once more with one job, so the reason is readable.
-build() { make -j"$jobs" "$@" || make -j1 V=s "$@"; }
+# Goes on after an error, so one run shows all of them. The log is only printed when something is wrong.
+build() {
+	make -j"$jobs" -k V=s "$@" > build.log 2>&1 && return 0
+	echo "::endgroup::"
+	grep -nE '(error|undefined reference|No rule to make|modpost: ".*" ).*' build.log | grep -vE 'Werror|-error|ignored|error\.[cho]' | sort -u -t: -k2 | head -n 60 | cut -c 1-300
+	echo "--- end of the log"
+	tail -n 40 build.log | cut -c 1-300
+	echo "::error::make $* failed"
+	exit 1
+}
 
 rm -f .config
 ./scripts/ext-toolchain.sh --toolchain "$toolchain" --overwrite-config --config mediatek/filogic

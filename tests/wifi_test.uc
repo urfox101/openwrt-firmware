@@ -1,6 +1,6 @@
 /* ucode -L common/usr/share/ucode tests/wifi_test.uc */
 'use strict';
-import { convert } from 'wifi_from_mtwifi';
+import { convert } from 'wifi_convert';
 
 let bad = 0, all = 0;
 function ok(name, got, want) {
@@ -34,6 +34,17 @@ ok('a radio somebody switched off stays off', r.radio1.disabled, '1');
 ok('access point', r.default_radio0, { '.type': 'wifi-iface', device: 'radio0', mode: 'ap', network: 'lan', ssid: 'Home', encryption: 'psk2', key: 'secret123', disabled: '0', ieee80211k: '1', bss_transition: '1' });
 ok('other network', [ r.pvlan20_radio0.network, r.pvlan20_radio0.ssid ], [ 'vlan20', 'Home-IoT' ]);
 ok('nothing to match', convert(old, {}), {});
+
+/* And back. The defaults of the driver are there already, as after "wifi config". */
+const mtk = {
+	MT7986_1_1: { '.type': 'wifi-device', type: 'mtwifi', phy: 'ra0', band: '2g', channel: 'auto', txpower: '100', htmode: 'HE40' },
+	default_MT7986_1_1: ap('MT7986_1_1', { ssid: 'ImmortalWrt' }),
+	MT7986_1_2: { '.type': 'wifi-device', type: 'mtwifi', phy: 'rax0', band: '5g', channel: 'auto', txpower: '100', htmode: 'HE160' }
+};
+const b = convert({ ...r, mesh: ap('radio1', { mode: 'mesh', mesh_id: 'x' }) }, mtk);
+ok('back: sections', sort(keys(b)), [ 'MT7986_1_1', 'MT7986_1_2', 'default_MT7986_1_1', 'default_MT7986_1_2', 'pvlan20_MT7986_1_1' ]);
+ok('back: radio', [ b.MT7986_1_1.type, b.MT7986_1_1.phy, b.MT7986_1_1.path, b.MT7986_1_1.channel, b.MT7986_1_1.txpower ], [ 'mtwifi', 'ra0', null, '6', '100' ]);
+ok('back: access point', b.default_MT7986_1_1, { '.type': 'wifi-iface', device: 'MT7986_1_1', mode: 'ap', network: 'lan', ssid: 'Home', encryption: 'psk2', key: 'secret123', disabled: '0', ieee80211k: '1' });
 
 print(`${all - bad} of ${all} passed\n`);
 exit(bad ? 1 : 0);

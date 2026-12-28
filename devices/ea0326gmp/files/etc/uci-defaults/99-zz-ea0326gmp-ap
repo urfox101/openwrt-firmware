@@ -1,18 +1,15 @@
 #!/bin/sh
 # The two firmware variants use different drivers: mt_wifi calls the 5 GHz
-# interface rax0, mt76 calls it phy1-ap0. Kept settings may come from the other.
+# interface rax0, mt76 calls it phy1-ap0. Kept settings may come from the other,
+# see also 05-wifi-driver.
 if ls /lib/modules/*/mt_wifi.ko >/dev/null 2>&1; then
-	other='phy1-ap0' mine='rax0' foreign='mac80211'
+	other='phy1-ap0' mine='rax0'
 else
-	other='rax0' mine='phy1-ap0' foreign='mtwifi'
+	other='rax0' mine='phy1-ap0'
 fi
 if [ "$(uci -q get system.led_wlan.dev)" = "$other" ]; then
 	uci set system.led_wlan.dev="$mine"
 	uci commit system
-fi
-if [ "$(uci -q get wireless.@wifi-device[0].type)" = "$foreign" ]; then
-	mv /etc/config/wireless "/etc/config-wireless.$foreign"
-	wifi config
 fi
 
 # Somebody has chosen a mode: 192.168.1.1 is then no untouched default.
