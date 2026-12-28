@@ -1,0 +1,202 @@
+/*
+ * Copyright (C) 2026 stevenke1981
+ * SPDX-License-Identifier: Apache-2.0
+ */
+'use strict';
+
+import { readfile, popen, access } from 'fs';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import * as core from 'routermode.core';
+
+const ubus = connect();
+
+function lines(...argv) {
+	/* Fixed commands only, nothing from outside ends up here. */
+	const p = popen(join(' ', argv), 'r');
+	if (!p)
+		return [];
+	const text = p.read('all') ?? '';
+	p.close();
+	return split(trim(text), '\n');
+}
+
+const carrier = dev => trim(readfile(`/sys/class/net/${dev}/carrier`) ?? '0') == '1';
+const mask_of = bits => join('.', map([ 24, 16, 8, 0 ], s => ((0xffffffff << (32 - bits)) >> s) & 255));
+
+function live(name) {
+	const s = ubus.call(`network.interface.${name}`, 'status');
+	const a = s?.['ipv4-address']?.[0];
+	return s ? { up: !!s.up, device: s.l3_device ?? s.device, address: a?.address, mask: a ? mask_of(a.mask) : null, uptime: s.uptime,
+		gateway: filter(s.route ?? [], r => r.target == '0.0.0.0' && r.mask == 0)[0]?.nexthop, errors: map(s.errors ?? [], e => e.code) } : null;
+}
+
+/* Which jack leads to the main router? */
+function uplink(gateway) {
+	let mac;
+	for (let l in split(readfile('/proc/net/arp') ?? '', '\n')) {
+		const f = split(trim(l), /[ \t]+/);
+		if (gateway && f[0] == gateway && f[3] != '00:00:00:00:00:00')
+			mac = lc(f[3]);
+	}
+	if (mac)
+		for (let l in lines('bridge', 'fdb', 'show', 'br', 'br-lan')) {
+			const f = split(l, ' ');
+			if (lc(f[0]) == mac && f[1] == 'dev')
+				return f[2];
+		}
+	return null;
+}
+
+function private_ip(a) {
+	const p = map(split(a ?? '', '.'), x => int(x, 10));
+	return length(p) == 4 && (p[0] == 10 || p[0] == 192 && p[1] == 168 || p[0] == 172 && p[1] >= 16 && p[1] < 32 || p[0] == 100 && p[1] >= 64 && p[1] < 128);
+}
+
+function empty_root_password() {
+	const shadow = readfile('/etc/shadow') ?? '';
+	for (let l in split(shadow, '\n'))
+		if (substr(l, 0, 6) == 'root::')
+			return true;
+	return false;
+}
+
+const nets_overlap = (a, am, b, bm) =>
+	core.same_net(a, b, am ?? '255.255.255.0') || core.same_net(a, b, bm ?? '255.255.255.0');
+
+/* Checks the settings for router mode and enters them. Returns what is wrong. */
+function to_router(uci, o, auto_wan) {
+	const known = {};
+	for (let k in [ 'lan_ip', 'lan_mask', 'proto', 'username', 'password', 'ipaddr', 'netmask', 'gateway', 'port' ])
+		if (type(o[k]) == 'string' && length(o[k]))
+			known[k] = o[k];
+	known.dns = filter(split(type(o.dns) == 'string' ? o.dns : '', /[ ,]+/), length);
+	const errors = core.check(known);
+	if (core.mode(uci) == 'ap') {
+		const lan = live('lan') ?? {}, jack = uplink(lan.gateway);
+		/* The main router on a LAN jack would mean two DHCP servers in one network. */
+		if (jack in core.JACKS && known.port != jack)
+			push(errors, 'uplink');
+		if (known.proto == 'dhcp' && !length(errors) && lan.address && nets_overlap(lan.address, lan.mask, known.lan_ip, known.lan_mask))
+			push(errors, 'overlap');
+	} else if (known.proto == 'dhcp' && !length(errors)) {
+		const wan = live('wan');
+		if (wan?.address && nets_overlap(wan.address, wan.mask, known.lan_ip, known.lan_mask))
+			push(errors, 'overlap');
+	}
+	if (length(errors))
+		return errors;
+	uci.set('routermode', 'main', 'auto_wan', auto_wan ? '1' : '0');
+	core.switch_to(uci, 'router', known);
+	return [];
+}
+
+function commit_and_apply(uci, ...args) {
+	for (let c in core.CONFIGS)
+		uci.commit(c);
+	system([ 'start-stop-daemon', '-S', '-b', '-x', '/usr/sbin/router-mode', '--', 'apply', ...args ]);
+}
+
+const methods = {
+	getStatus: {
+		call: function() {
+			const uci = cursor(), mode = core.mode(uci), lan = live('lan') ?? {}, wan = live('wan');
+			const saved = name => uci.get_all(mode == 'router' ? 'network' : 'routermode', mode == 'router' ? name : `router_network_${name}`) ?? {};
+			const w = saved('wan'), l = saved('lan');
+			const first = v => type(v) == 'array' ? v[0] : v;
+			let ip = first(l.ipaddr), mask = l.netmask ?? '255.255.255.0';
+			if (ip && index(ip, '/') > 0) {
+				const p = split(ip, '/');
+				ip = p[0]; mask = mask_of(int(p[1], 10));
+			}
+			if (!ip)
+				for (let n in [ '192.168.10.1', '192.168.20.1' ])
+					if (!ip && !(lan.address && nets_overlap(n, '255.255.255.0', lan.address, lan.mask)))
+						ip = n;
+			return {
+				mode, repeater: core.repeater_on(uci), repeater_known: !!uci.get('wireless', 'repeater', 'ssid'),
+				mesh: { enabled: uci.get('meshd', 'main', 'enabled') == '1', role: uci.get('meshd', 'main', 'role') },
+				number: uci.get('routermode', 'main', 'number'),
+				auto_wan: (uci.get('routermode', 'main', 'auto_wan') ?? '1') != '0',
+				lan, wan: wan ? { ...wan, port: uci.get('network', 'wan', 'device'), carrier: carrier(uci.get('network', 'wan', 'device') ?? 'eth1'), private: private_ip(wan.address),
+					overlap: !!(wan.address && lan.address && nets_overlap(wan.address, wan.mask, lan.address, lan.mask)) } : null,
+				jacks: map([ 'eth1', 'lan1', 'lan2', 'lan3' ], n => ({ name: n, carrier: carrier(n) })),
+				uplink: mode == 'ap' ? uplink(lan.gateway) : null,
+				detect: access('/usr/sbin/wan-detect'),
+				empty_password: empty_root_password(),
+				setup: uci.get('routermode', 'main', 'setup') == 'pending', direct: access('/var/run/ap-management-fallback'),
+				can: { repeater: access('/usr/sbin/repeater-link'), mesh: access('/usr/sbin/meshd-prepare') },
+				router: { lan_ip: ip, lan_mask: mask, proto: w.proto ?? 'dhcp', username: w.username, password: w.password, ipaddr: first(w.ipaddr), netmask: w.netmask, gateway: w.gateway,
+					dns: type(w.dns) == 'array' ? join(' ', w.dns) : w.dns }
+			};
+		}
+	},
+	setMode: {
+		args: { mode: '', repeater: false, auto_wan: true, router: {} },
+		call: function(req) {
+			const uci = cursor(), a = req.args, o = a.router ?? {};
+			if (!(a.mode in [ 'router', 'ap' ]))
+				return { errors: [ 'mode' ] };
+			if (a.mode == 'router') {
+				const errors = to_router(uci, o, a.auto_wan);
+				if (length(errors))
+					return { errors };
+			} else
+				core.switch_to(uci, 'ap', { repeater: a.repeater });
+			commit_and_apply(uci);
+			return { errors: [], address: a.mode == 'router' ? o.lan_ip : null };
+		}
+	},
+	/* The setup guide: mode, internet and Wi-Fi in one go. Nothing changes unless all of it is right. */
+	finishSetup: {
+		args: { mode: '', auto_wan: true, router: {}, wifi: {}, upstream: {} },
+		call: function(req) {
+			const uci = cursor(), a = req.args, m = a.mode;
+			if (!(m in [ 'router', 'ap', 'repeater', 'mesh' ]) || m == 'mesh' && !access('/usr/sbin/meshd-prepare') || m == 'repeater' && !access('/usr/sbin/repeater-link'))
+				return { errors: [ 'mode' ] };
+			const errors = [ ...(m == 'mesh' ? [] : core.check_wifi(a.wifi)), ...(m == 'repeater' ? core.check_upstream(uci, a.upstream) : []) ];
+			if (length(errors))
+				return { errors };
+			if (m == 'router') {
+				const wrong = to_router(uci, a.router ?? {}, a.auto_wan);
+				if (length(wrong))
+					return { errors: wrong };
+			} else {
+				if (m == 'repeater')
+					core.set_upstream(uci, a.upstream);
+				core.switch_to(uci, 'ap', { repeater: m == 'repeater' });
+				/* A member takes its Wi-Fi settings from the main unit and would lose the new ones. */
+				if (m == 'ap' && uci.get('meshd', 'main') && uci.get('meshd', 'main', 'role') != 'controller')
+					uci.set('meshd', 'main', 'enabled', '0');
+			}
+			if (m == 'mesh')
+				core.set_mesh_member(uci);
+			else
+				core.set_wifi(uci, a.wifi);
+			commit_and_apply(uci, ...(m == 'mesh' ? [ 'mesh' ] : []));
+			return { errors: [], address: m == 'router' ? a.router.lan_ip : null };
+		}
+	},
+	/* Not removed at once: a computer that is plugged in directly still needs its address, see ap-management. */
+	skipSetup: {
+		call: function() {
+			const uci = cursor();
+			if (uci.get('routermode', 'main', 'setup')) {
+				uci.set('routermode', 'main', 'setup', 'skipped');
+				uci.commit('routermode');
+			}
+			return {};
+		}
+	},
+	services: {
+		args: { names: [] },
+		call: function(req) {
+			const allow = [ 'adblock-fast', 'banip', 'https-dns-proxy' ];
+			const names = filter(type(req.args?.names) == 'array' ? req.args.names : [], n => type(n) == 'string' && n in allow);
+			system([ 'start-stop-daemon', '-S', '-b', '-x', '/usr/sbin/router-mode', '--', 'services', ...names ]);
+			return {};
+		}
+	}
+};
+
+return { 'luci.routermode': methods };

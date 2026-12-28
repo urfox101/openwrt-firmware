@@ -1,0 +1,5 @@
+# Sourced after DHCP bound/renew: the temporary address goes at once.
+[ "$INTERFACE" = lan ] || return 0
+case "$1" in
+	bound|renew) /usr/sbin/ap-management clear "$ip" ;;
+esac

@@ -1,0 +1,4 @@
+#!/bin/sh
+# A new image starts every service. Tailscale only runs once somebody has switched it on, see tailnet.
+[ ! -x /etc/init.d/tailscale ] || uci -q get firewall.tailnet >/dev/null || /etc/init.d/tailscale disable
+exit 0

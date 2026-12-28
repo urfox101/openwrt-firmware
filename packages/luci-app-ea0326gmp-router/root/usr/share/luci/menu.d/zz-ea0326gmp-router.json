@@ -1,0 +1,100 @@
+{
+	"admin/services/adblock-fast": {
+		"depends": {
+			"acl": [
+				"luci-app-adblock-fast"
+			],
+			"uci": {
+				"routermode": {
+					"main": {
+						"mode": "router"
+					}
+				}
+			}
+		}
+	},
+	"admin/services/banip": {
+		"depends": {
+			"acl": [
+				"luci-app-banip"
+			],
+			"uci": {
+				"routermode": {
+					"main": {
+						"mode": "router"
+					}
+				}
+			}
+		}
+	},
+	"admin/services/ddns": {
+		"depends": {
+			"acl": [
+				"luci-app-ddns"
+			],
+			"uci": {
+				"routermode": {
+					"main": {
+						"mode": "router"
+					}
+				}
+			}
+		}
+	},
+	"admin/services/upnp": {
+		"depends": {
+			"acl": [
+				"luci-app-upnp"
+			],
+			"uci": {
+				"routermode": {
+					"main": {
+						"mode": "router"
+					}
+				}
+			}
+		}
+	},
+	"admin/services/https-dns-proxy": {
+		"depends": {
+			"acl": [
+				"luci-app-https-dns-proxy"
+			],
+			"uci": {
+				"routermode": {
+					"main": {
+						"mode": "router"
+					}
+				}
+			}
+		}
+	},
+	"admin/services/eqos": {
+		"depends": {
+			"acl": [
+				"luci-app-eqos"
+			],
+			"uci": {
+				"routermode": {
+					"main": {
+						"mode": "router"
+					}
+				}
+			}
+		}
+	},
+	"admin/panel-mode/repeater": {
+		"depends": {
+			"acl": [
+				"ea0326gmp-repeater"
+			],
+			"uci": {
+				"routermode": {
+					"main": {
+						"mode": "ap"
+					}
+				}
+			}
+		}
+	}
+}

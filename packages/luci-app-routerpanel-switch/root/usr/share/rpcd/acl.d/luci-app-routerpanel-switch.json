@@ -1,0 +1,20 @@
+{
+	"luci-app-routerpanel-switch": {
+		"description": "Ethernet ports, loop protection and VLANs",
+		"read": {
+			"file": {
+				"/sys/class/net/*/brport/state": [ "read" ]
+			},
+			"ubus": {
+				"file": [ "read" ],
+				"luci-rpc": [ "getNetworkDevices" ],
+				"uci": [ "changes", "get" ]
+			},
+			"uci": [ "dhcp", "firewall", "network", "wireless" ]
+		},
+		"write": {
+			"ubus": { "uci": [ "add", "apply", "confirm", "delete", "set" ] },
+			"uci": [ "dhcp", "firewall", "network", "wireless" ]
+		}
+	}
+}

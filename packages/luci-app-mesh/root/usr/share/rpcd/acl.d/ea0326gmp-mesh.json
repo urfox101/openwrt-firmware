@@ -1,0 +1,17 @@
+{
+	"ea0326gmp-mesh": {
+		"description": "802.11s mesh",
+		"read": {
+			"ubus": {
+				"iwinfo": [ "assoclist" ],
+				"luci-rpc": [ "getWirelessDevices" ],
+				"uci": [ "changes", "get" ]
+			},
+			"uci": [ "network", "wireless" ]
+		},
+		"write": {
+			"ubus": { "uci": [ "add", "apply", "confirm", "delete", "set" ] },
+			"uci": [ "network", "wireless" ]
+		}
+	}
+}

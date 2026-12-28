@@ -1,0 +1,12 @@
+#!/bin/sh /etc/rc.common
+# Before the network: a device that has to use the VPN never gets out next to it.
+START=18
+
+start() {
+	/usr/sbin/netguard vpn
+}
+
+# Removes the rules once the unit is no router any more.
+stop() {
+	/usr/sbin/netguard vpn
+}

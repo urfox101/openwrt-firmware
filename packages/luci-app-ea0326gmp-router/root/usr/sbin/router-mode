@@ -1,0 +1,367 @@
+#!/usr/bin/ucode
+/*
+ * router-mode init        first start: note the mode, switch services on or off
+ * router-mode services    after a change of settings: start or stop what differs
+ * router-mode check       at boot: the same, in case a change of mode was interrupted
+ * router-mode update      once a day: new lists
+ * router-mode new         first boot: switch on Wi-Fi with a name of its own, for the setup guide
+ * router-mode apply [mesh] after a change of mode: bring network and services into line;
+ *                          mesh: also prepare the Wi-Fi driver, which may need a restart
+ * router-mode peers       netifd does not notice new or removed VPN devices by itself
+ * router-mode name        host name: OpenWrt as a router, otherwise ap1, ap2, ... whichever is free
+ * router-mode get         print the mode
+ *
+ * Copyright (C) 2026 stevenke1981
+ * SPDX-License-Identifier: Apache-2.0
+ */
+'use strict';
+
+import { access, chmod, glob, open, popen, readfile, unlink, writefile } from 'fs';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import * as core from 'routermode.core';
+
+const uci = cursor();
+const run = (...args) => system(args, 60000);
+/* Lists may take minutes to download. */
+const run_long = (...args) => system(args, 900000);
+const log = s => run('logger', '-t', 'router-mode', s);
+
+const CRON = '/etc/crontabs/root', DAILY = '25 4 * * * /usr/sbin/router-mode update';
+const SYNCABLE = [ 'adblock-fast', 'banip', 'https-dns-proxy' ];
+
+/* Keep concurrent apply/services/check/name calls from racing on UCI and init scripts.
+ * 'ae' sets O_APPEND|O_CLOEXEC so backgrounded init children never inherit the flock. */
+const lock_fds = {};
+function acquire_lock(tag) {
+	if (lock_fds[tag])
+		return;
+	const fd = open(`/var/lock/router-mode-${tag}.lock`, 'ae');
+	if (fd) {
+		fd.lock?.('x');
+		lock_fds[tag] = fd;
+	}
+}
+
+function clear_menu_cache() {
+	for (let f in glob('/tmp/luci-indexcache*'))
+		unlink(f);
+}
+
+/* https-dns-proxy modifies dhcp.@dnsmasq[0] when enabled; make sure AP mode or DoH-off has no leftover local DoH forwarders. */
+function clean_doh_dhcp() {
+	let changed = false;
+	uci.unload('dhcp');
+	uci.foreach('dhcp', 'dnsmasq', s => {
+		const id = s['.name'];
+		const servers = type(s.server) == 'array' ? s.server : s.server ? [ s.server ] : [];
+		const kept = filter(servers, x => !match(`${x}`, /^127\.0\.0\.1#505[0-9]$/));
+		if (length(kept) != length(servers)) {
+			if (length(kept))
+				uci.set('dhcp', id, 'server', kept);
+			else
+				uci.delete('dhcp', id, 'server');
+			changed = true;
+		}
+		for (let k in [ 'doh_backup_noresolv', 'doh_backup_server' ])
+			if (s[k] != null) {
+				uci.delete('dhcp', id, k);
+				changed = true;
+			}
+	});
+	if (changed)
+		uci.commit('dhcp');
+	return changed;
+}
+
+/* adblock-fast stop() leaves serversfile/addnhosts/addnmount behind in /etc/config/dhcp. */
+function clean_adblock_dhcp() {
+	let changed = false;
+	uci.unload('dhcp');
+	uci.foreach('dhcp', 'dnsmasq', s => {
+		const id = s['.name'];
+		if (type(s.serversfile) == 'string' && match(s.serversfile, /^\/var\/run\/adblock-fast\//)) {
+			uci.delete('dhcp', id, 'serversfile');
+			changed = true;
+		}
+		for (let k in [ 'addnhosts', 'addnmount' ]) {
+			const cur = type(s[k]) == 'array' ? s[k] : s[k] ? [ s[k] ] : [];
+			const kept = filter(cur, x => !match(`${x}`, /^\/var\/run\/adblock-fast\//));
+			if (length(kept) != length(cur)) {
+				if (length(kept))
+					uci.set('dhcp', id, k, kept);
+				else
+					uci.delete('dhcp', id, k);
+				changed = true;
+			}
+		}
+	});
+	for (let p in [ ...glob('/tmp/dnsmasq*.d/adblock-fast'), ...glob('/var/etc/dnsmasq*.d/adblock-fast') ]) {
+		unlink(p);
+		changed = true;
+	}
+	if (changed)
+		uci.commit('dhcp');
+	return changed;
+}
+
+function daily(want) {
+	const old = readfile(CRON) ?? '', lines = filter(split(old, '\n'), l => length(l) && l != DAILY);
+	if (want)
+		push(lines, DAILY);
+	const text = length(lines) ? `${join('\n', lines)}\n` : '';
+	if (text == old)
+		return;
+	writefile(CRON, text);
+	chmod(CRON, 0600);
+	run('/etc/init.d/cron', 'enable');
+	run('/etc/init.d/cron', 'restart');
+}
+
+/* only: leave services alone that are already the way they should be. Returns map of touched services. */
+function services(start, only) {
+	const touched = {};
+	daily(core.mode(uci) == 'router');
+	/* At boot banIP starts before the internet is there and gives up without this. */
+	if (uci.get('banip', 'global') && !uci.get('banip', 'global', 'ban_trigger')) {
+		uci.set('banip', 'global', 'ban_trigger', 'wan');
+		uci.commit('banip');
+	}
+	/* First stop what is not needed, so that memory is free for the rest. */
+	for (let want in [ false, true ])
+		for (let name in core.SERVICES) {
+			const script = `/etc/init.d/${name}`;
+			if (!access(script) || core.service_wanted(uci, name) != want)
+				continue;
+			if (only && (length(glob(`/etc/rc.d/S*${name}`)) > 0) == want)
+				continue;
+			run(script, want ? 'enable' : 'disable');
+			if (start) {
+				run_long(script, want ? 'start' : 'stop');
+				touched[name] = want ? 'start' : 'stop';
+			}
+		}
+	return touched;
+}
+
+/* Explicitly sync user-toggled services whose init triggers only watch interface events (adblock-fast, banip). */
+function sync_service(name, touched) {
+	if (core.mode(uci) != 'router' || !(name in SYNCABLE))
+		return;
+	const script = `/etc/init.d/${name}`;
+	if (!access(script))
+		return;
+	if (name == 'adblock-fast') {
+		const on = uci.get('adblock-fast', 'config', 'enabled') == '1';
+		if (on) {
+			/* Not restart: that takes the lists of the old settings from its cache. */
+			if (touched[name] != 'start')
+				run_long(script, 'dl');
+		} else {
+			if (touched[name] != 'stop')
+				run_long(script, 'stop');
+			if (clean_adblock_dhcp())
+				run('/etc/init.d/dnsmasq', 'reload');
+		}
+	} else if (name == 'banip') {
+		const on = uci.get('banip', 'global', 'ban_enabled') == '1';
+		if (on) {
+			if (touched[name] != 'start')
+				run_long(script, 'restart');
+		} else if (touched[name] != 'stop') {
+			run_long(script, 'stop');
+		}
+	} else if (name == 'https-dns-proxy') {
+		if (core.service_wanted(uci, name)) {
+			if (touched[name] != 'start')
+				run(script, 'restart');
+		} else if (clean_doh_dhcp()) {
+			run('/etc/init.d/dnsmasq', 'reload');
+		}
+	}
+}
+
+function set_name(name) {
+	uci.foreach('system', 'system', s => { uci.set('system', s['.name'], 'hostname', name); return false; });
+	uci.commit('system');
+	run('/etc/init.d/system', 'reload');
+	log(`the name of this unit is ${name}`);
+}
+
+/* The main router learns our name together with the address, and answers for <name>.lan. */
+function choose_name() {
+	const now = uci.get_first('system', 'system', 'hostname');
+	if (!core.name_is_ours(now))
+		return;
+	if (core.mode(uci) == 'router') {
+		if (now != 'OpenWrt') {
+			set_name('OpenWrt');
+			run('/etc/init.d/dnsmasq', 'restart');
+		}
+		return;
+	}
+	if (uci.get('network', 'lan', 'proto') != 'dhcp')
+		return;
+	const lan = connect()?.call('network.interface.lan', 'status'), mine = lan?.['ipv4-address']?.[0]?.address;
+	const server = filter(lan?.['dns-server'] ?? [], a => type(a) == 'string' && index(a, '\n') < 0 && match(a, /^[0-9.]+$/))[0];
+	let domain = lan?.['dns-search']?.[0] ?? 'lan';
+	if (!mine || !server)
+		return;
+	if (!match(domain, /^[A-Za-z0-9]([A-Za-z0-9.-]{0,60}[A-Za-z0-9])?$/) || index(domain, '\n') >= 0)
+		domain = 'lan';
+	const n = core.pick_number(uci.get('routermode', 'main', 'number') ?? match(now ?? '', /^ap([0-9]+)$/)?.[1], mine, i => {
+		const p = popen(`nslookup -type=a ap${i}.${domain} ${server} 2>&1`, 'r'), text = p?.read('all');
+		p?.close();
+		return core.name_owners(text);
+	});
+	if (!n)
+		return;
+	if (uci.get('routermode', 'main', 'number') != `${n}`) {
+		uci.set('routermode', 'main', 'number', `${n}`);
+		uci.commit('routermode');
+	}
+	if (now == `ap${n}`)
+		return;
+	set_name(`ap${n}`);
+	/* The DHCP client was started with the old name; netifd starts it again with the new one.
+	 * Not ifup: that takes the bridge down, and the Wi-Fi with it. */
+	const pid = trim(readfile('/var/run/udhcpc-br-lan.pid') ?? '');
+	if (match(pid, /^[0-9]+$/))
+		run('kill', pid);
+	/* EasyMesh tells the others the name it was started with. */
+	if (access('/etc/init.d/meshd') && system([ '/etc/init.d/meshd', 'running' ]) == 0)
+		run('/etc/init.d/meshd', 'restart');
+}
+
+switch (ARGV[0]) {
+case 'new':
+	core.set_wifi(uci, core.setup_wifi(readfile('/sys/class/net/eth0/address')));
+	uci.commit('wireless');
+	break;
+case 'get':
+	print(core.mode(uci), '\n');
+	break;
+
+case 'init':
+	if (!(uci.get('routermode', 'main', 'mode') in [ 'router', 'ap' ])) {
+		uci.set('routermode', 'main', 'mode', core.detect(uci));
+		uci.commit('routermode');
+	}
+	services(false);
+	break;
+
+case 'services': {
+	acquire_lock('main');
+	const touched = services(true, true);
+	const req = slice(ARGV, 1);
+	if (length(req)) {
+		for (let name in req)
+			sync_service(name, touched);
+	} else {
+		/* Backward-compatible default: restart https-dns-proxy if its settings changed and it wasn't just started. */
+		sync_service('https-dns-proxy', touched);
+	}
+	break;
+}
+
+case 'check':
+	acquire_lock('main');
+	services(true, true);
+	if (core.mode(uci) != 'router') {
+		const cleaned_doh = clean_doh_dhcp();
+		const cleaned_adb = clean_adblock_dhcp();
+		if (cleaned_doh || cleaned_adb)
+			run('/etc/init.d/dnsmasq', 'reload');
+	}
+	break;
+
+case 'peers':
+	/* After netifd has read the new settings. */
+	sleep(2000);
+	for (let v in core.VPNS) {
+		if (uci.get('network', v, 'proto') != 'wireguard' || uci.get('network', v, 'disabled') == '1' || !access(`/sys/class/net/${v}`))
+			continue;
+		const p = popen(`wg show ${v} peers`, 'r'), live = sort(filter(split(p?.read('all') ?? '', '\n'), length)), want = [];
+		p?.close();
+		uci.foreach('network', `wireguard_${v}`, s => { if (s.public_key && s.disabled != '1') push(want, s.public_key); });
+		if (join(' ', live) != join(' ', sort(want))) {
+			log(`${v}: ${length(want)} devices instead of ${length(live)}`);
+			run('ifup', v);
+		}
+	}
+	break;
+
+case 'name':
+	acquire_lock('name');
+	choose_name();
+	break;
+
+case 'update':
+	acquire_lock('main');
+	if (core.mode(uci) != 'router')
+		break;
+	if (uci.get('banip', 'global', 'ban_enabled') == '1')
+		run_long('/etc/init.d/banip', 'reload');
+	if (uci.get('adblock-fast', 'config', 'enabled') == '1')
+		run_long('/etc/init.d/adblock-fast', 'dl');
+	break;
+
+case 'apply':
+	acquire_lock('main');
+	/* Let the web page get its answer first. */
+	sleep(2000);
+	log(`changing to ${core.mode(uci)} mode`);
+	/* Computers plugged in have an address from ap-management that no longer fits. */
+	const direct = access('/var/run/ap-management-fallback');
+	if (access('/etc/init.d/ap-management'))
+		run('/etc/init.d/ap-management', 'restart');
+	if (core.mode(uci) != 'router') {
+		/* Before the ports join: the main router hands out the addresses there. */
+		run('/etc/init.d/dnsmasq', 'stop');
+		run('/etc/init.d/odhcpd', 'stop');
+		services(true);
+		clean_doh_dhcp();
+		clean_adblock_dhcp();
+	}
+	if (access('/etc/init.d/repeater-link'))
+		run('/etc/init.d/repeater-link', core.mode(uci) == 'router' ? 'stop' : 'restart');
+	run('/etc/init.d/network', 'reload');
+	if (access('/etc/init.d/led'))
+		run('/etc/init.d/led', 'restart');
+	/* Refresh LuCI menus right away before slow blocklist downloads start. */
+	clear_menu_cache();
+	sleep(4000);
+	if (ARGV[1] == 'mesh' && system([ '/usr/sbin/meshd-prepare', 'enable' ]) == 2) {
+		log('restarting for the Multi-AP mode of the Wi-Fi driver');
+		run('sync');
+		run('reboot');
+		break;
+	}
+	if (direct) {
+		/* Unplugged and plugged in again, as far as they can tell: they ask for a new one. */
+		for (let state in [ 'down', 'up' ]) {
+			for (let j in core.JACKS)
+				run('ip', 'link', 'set', j, state);
+			sleep(2000);
+		}
+	}
+	/* As an access point the name follows with the address, see hotplug.d. */
+	if (core.mode(uci) == 'router') {
+		acquire_lock('name');
+		choose_name();
+	}
+	run('/etc/init.d/firewall', 'restart');
+	run('/etc/init.d/dnsmasq', 'restart');
+	run('/etc/init.d/odhcpd', 'restart');
+	if (access('/etc/init.d/meshd'))
+		run('/etc/init.d/meshd', 'reload');
+	if (core.mode(uci) == 'router')
+		services(true);
+	clear_menu_cache();
+	log('done');
+	break;
+
+default:
+	warn('usage: router-mode init|services|check|update|peers|name|apply|get\n');
+	exit(1);
+}

@@ -1,0 +1,411 @@
+#!/usr/bin/ucode
+/*
+ * Collects what the home page shows: speed of the way out, usage per device and the
+ * connections. Everything stays in memory, except for a copy that is saved every hour.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+'use strict';
+import * as fs from 'fs';
+import * as ubus from 'ubus';
+import * as uloop from 'uloop';
+import { cursor } from 'uci';
+import { plain_ip, parse_flow, parse_net, in_net, view_flow, flow_key, added, add_average, add_usage, forget_old, cpu_load } from 'panelstats';
+
+const SAVED = '/etc/panel-stats.json', PING = '/var/run/panel-stats.ping', SYS = '/sys/class/net';
+const WATCHED = 5, ALONE = 15, SAVE_EVERY = 3600, ONLINE = 600, SPARK = 24;
+
+const conn = ubus.connect();
+const read = path => trim(fs.readfile(path) ?? '');
+function run(cmd) {
+	const p = fs.popen(cmd + ' 2>/dev/null');
+	const text = p?.read('all') ?? '';
+	p?.close();
+	return text;
+}
+
+const saved = (() => { try { return json(fs.readfile(SAVED)); } catch (e) { return {}; } })();
+const recent = [], minutes = saved.minutes ?? [], hours = saved.hours ?? [];
+const usage = { day: saved.day, devices: saved.devices ?? {} };
+let flows = null, before = null, cpu = null, rates = [ 0, 0 ], count = 0;
+let net = {}, neighbours = {}, own = {}, own_macs = {}, wifi = {}, stations = {}, mesh = {}, fdb = {}, seen = {}, live = {};
+let watched = 0, slow_at = 0, stations_at = 0, saved_at = time(), ping_at = 0;
+let timer;
+
+const devtype = dev => match(read(`${SYS}/${dev}/uevent`), /DEVTYPE=([a-z]+)/)?.[1];
+
+/* PPP and VLAN interfaces miss what the hardware forwards, the jack below does not. */
+function jack(dev) {
+	for (let i = 0; i < 4 && dev && devtype(dev) == 'vlan'; i++) {
+		const lower = fs.glob(`${SYS}/${dev}/lower_*`)[0];
+		if (!lower)
+			break;
+		dev = replace(fs.basename(lower), /^lower_/, '');
+	}
+	return dev;
+}
+
+function look_at_network() {
+	const list = conn.call('network.interface', 'dump')?.interface ?? [];
+	const out4 = filter(list, i => i.up && length(filter(i.route ?? [], r => r.target == '0.0.0.0' && r.mask == 0)))[0];
+	const out6 = filter(list, i => i.up && length(filter(i.route ?? [], r => r.target == '::' && r.mask == 0)))[0];
+	const wan = out4 ?? out6, routed = wan != null && wan.interface != 'lan';
+	const nets = [], outside = {};
+	own = {};
+	for (let i in [ out4, out6 ])
+		if (i && i.interface != 'lan')
+			outside[i.interface] = outside[i.l3_device] = true;
+	for (let i in list) {
+		for (let a in [ ...(i['ipv4-address'] ?? []), ...(i['ipv6-address'] ?? []) ]) {
+			own[plain_ip(a.address)] = true;
+			if (!outside[i.interface] && !outside[i.l3_device] && i.interface != 'loopback')
+				push(nets, parse_net(a.address, a.mask));
+		}
+		for (let p in i['ipv6-prefix-assignment'] ?? []) {
+			if (p['local-address'])
+				own[plain_ip(p['local-address'].address)] = true;
+			push(nets, parse_net(p.address, p.mask));
+		}
+	}
+	for (let l in split(run('ip -o addr'), '\n')) {
+		const m = match(l, /inet6? ([0-9a-f.:]+)/);
+		if (m)
+			own[plain_ip(m[1])] = true;
+	}
+	push(nets, parse_net('fe80::', 10));
+	const lan = filter(list, i => i.interface == 'lan')[0];
+	const v4 = out4?.['ipv4-address']?.[0], gw = filter(out4?.route ?? [], r => r.target == '0.0.0.0' && r.mask == 0)[0]?.nexthop;
+	const v6 = [], prefixes = [];
+	for (let i in list) {
+		if (!i.up || !(outside[i.interface] || outside[i.l3_device]))
+			continue;
+		for (let a in i['ipv6-address'] ?? [])
+			push(v6, a.address);
+		for (let p in i['ipv6-prefix'] ?? [])
+			push(prefixes, `${p.address}/${p.mask}`);
+	}
+	const servers = [];
+	for (let s in [ ...(out4?.['dns-server'] ?? []), ...(out6 && out6 != out4 ? out6['dns-server'] ?? [] : []) ])
+		if (!(s in servers))
+			push(servers, s);
+	net = {
+		nets, routed, up: wan != null, gateway: gw, dev: routed ? jack(wan.device ?? wan.l3_device) : null,
+		wan: { interface: wan?.interface, proto: wan?.proto, address: v4?.address, gateway: gw, dns: servers, uptime: wan?.uptime, ipv6: v6, prefixes },
+		lan: lan?.['ipv4-address']?.[0]?.address, local: {}
+	};
+}
+
+function look_at_wifi() {
+	const status = conn.call('network.wireless', 'status') ?? {};
+	wifi = {};
+	for (let name, radio in status)
+		for (let i in radio.interfaces ?? []) {
+			const c = i.config ?? {};
+			if (!i.ifname || c.mode != 'ap')
+				continue;
+			const info = conn.call('iwinfo', 'info', { device: i.ifname }) ?? {};
+			/* The key is in here too and must not leave. */
+			wifi[i.ifname] = {
+				ssid: c.ssid, encryption: c.encryption, band: radio.config?.band, htmode: radio.config?.htmode,
+				channel: info.channel, up: !!radio.up, hidden: substr(i.section ?? '', 0, 6) == 'meshd_', clients: 0
+			};
+		}
+}
+
+function look_at_stations(t) {
+	stations = {};
+	for (let ifname, w in wifi) {
+		const list = conn.call('iwinfo', 'assoclist', { device: ifname })?.results ?? [];
+		w.clients = length(list);
+		for (let s in list) {
+			const mac = lc(s.mac);
+			if (w.hidden)
+				continue;
+			stations[mac] = { band: w.band, signal: s.signal };
+			seen[mac] = t;
+		}
+	}
+}
+
+function look_at_mesh() {
+	mesh = {};
+	if (!fs.access('/usr/sbin/meshd', 'x') || cursor().get('meshd', 'main', 'enabled') != '1')
+		return;
+	let status;
+	try { status = json(run('meshd ctl status')); } catch (e) { return; }
+	const t = time();
+	mesh.nodes = map(filter(status.nodes ?? [], n => n.approved), n => ({ name: n.name, online: !!n.online, local: !!n.local, wireless: !!n.wireless_uplink }));
+	mesh.role = status.role;
+	mesh.agent = status.agent ? { state: status.agent.state, reachable: status.agent.reachable } : null;
+	mesh.clients = {};
+	for (let n in status.nodes ?? []) {
+		if (n.local || !n.online)
+			continue;
+		const bands = {};
+		for (let r in n.radios ?? [])
+			bands[r.ruid] = r.band;
+		for (let c in n.clients ?? []) {
+			mesh.clients[lc(c.mac)] = { node: n.name, band: bands[c.bssid], signal: c.signal };
+			seen[lc(c.mac)] = t;
+		}
+	}
+}
+
+function look_at_neighbours(t) {
+	const next = {};
+	for (let l in split(run('ip neigh'), '\n')) {
+		const m = match(l, /^([0-9a-f.:]+) dev ([^ ]+) .*lladdr ([0-9a-f:]{17}).* ([A-Z]+) *$/);
+		if (!m || !match(m[2], /^br-/))
+			continue;
+		next[plain_ip(m[1])] = m[3];
+		if (m[4] in [ 'REACHABLE', 'DELAY', 'PROBE' ])
+			seen[m[3]] = t;
+	}
+	neighbours = next;
+}
+
+function look_at_bridge() {
+	fdb = {};
+	own_macs = {};
+	for (let dev in fs.lsdir(SYS) ?? [])
+		own_macs[read(`${SYS}/${dev}/address`)] = true;
+	for (let l in split(run('bridge fdb show br br-lan'), '\n')) {
+		const m = match(l, /^([0-9a-f:]{17}) dev ([^ ]+)/);
+		if (m && index(l, 'permanent') < 0 && index(l, ' self') < 0)
+			fdb[m[1]] = m[2];
+	}
+	/* As an access point the way out is the port with the main router behind it. */
+	if (!net.routed)
+		net.dev = fdb[neighbours[net.gateway] ?? ''] ?? null;
+}
+
+const is_local = ip => net.local[ip] ??= length(filter(net.nets, n => n && in_net(ip, n))) > 0;
+
+function read_flows() {
+	return filter(map(split(fs.readfile('/proc/net/nf_conntrack') ?? '', '\n'), parse_flow), c => c != null);
+}
+
+function count_flows(t, elapsed) {
+	const next = {}, sums = {};
+	const list = read_flows();
+	count = length(list);
+	for (let c in list) {
+		const v = view_flow(c, own, is_local);
+		if (!v || v.host == '' || v.inside)
+			continue;
+		const key = flow_key(c), old = flows?.[key];
+		next[key] = [ v.down, v.up ];
+		const mac = neighbours[v.host];
+		/* What was there before the first look has been counted already, or nobody knows since when it runs. */
+		if (!mac || flows == null)
+			continue;
+		const s = sums[mac] ??= [ 0, 0 ];
+		s[0] += added(v.down, old?.[0]);
+		s[1] += added(v.up, old?.[1]);
+	}
+	flows = next;
+	const tm = localtime(t), day = sprintf('%04d-%02d-%02d', tm.year, tm.mon, tm.mday);
+	add_usage(usage, day, null, 0, 0, t);
+	for (let mac, s in sums)
+		if (s[0] + s[1] > 0) {
+			add_usage(usage, day, mac, s[0], s[1], t);
+			seen[mac] = t;
+		}
+	for (let mac in { ...live, ...sums }) {
+		const s = sums[mac] ?? [ 0, 0 ], l = live[mac] ??= { down: [], up: [] };
+		push(l.down, elapsed > 0 ? int(s[0] * 8 / elapsed) : 0);
+		push(l.up, elapsed > 0 ? int(s[1] * 8 / elapsed) : 0);
+		if (length(l.down) > SPARK) {
+			shift(l.down);
+			shift(l.up);
+		}
+		if (!length(filter(l.down, x => x > 0)) && !length(filter(l.up, x => x > 0)))
+			delete live[mac];
+	}
+}
+
+function save() {
+	const t = time();
+	saved_at = t;
+	forget_old(usage, t - 40 * 86400, 300);
+	const text = sprintf('%J', { day: usage.day, devices: usage.devices,
+		minutes: map(minutes, b => [ b[0], int(b[1]), int(b[2]), b[3] ]), hours: map(hours, b => [ b[0], int(b[1]), int(b[2]), b[3] ]) });
+	if (fs.writefile(SAVED + '.new', text) == length(text))
+		fs.rename(SAVED + '.new', SAVED);
+	else
+		fs.unlink(SAVED + '.new');
+}
+
+function tick() {
+	const t = time(), mono = clock(true), now = mono[0] + mono[1] / 1e9;
+	const busy = t - watched < 60 && t >= watched;
+	if (t - slow_at >= 30 || t < slow_at) {
+		slow_at = t;
+		look_at_network();
+		look_at_neighbours(t);
+		look_at_bridge();
+		look_at_wifi();
+		look_at_mesh();
+	}
+	else
+		look_at_neighbours(t);
+	if (t - stations_at >= 15 || t < stations_at) {
+		stations_at = t;
+		look_at_stations(t);
+	}
+	const rx = net.dev ? +read(`${SYS}/${net.dev}/statistics/rx_bytes`) : 0;
+	const tx = net.dev ? +read(`${SYS}/${net.dev}/statistics/tx_bytes`) : 0;
+	const elapsed = before ? now - before.now : 0;
+	if (before && before.dev == net.dev && net.dev && elapsed > 0 && rx >= before.rx && tx >= before.tx) {
+		rates = [ int((rx - before.rx) * 8 / elapsed), int((tx - before.tx) * 8 / elapsed) ];
+		while (length(recent) && (recent[-1][0] > t || recent[0][0] < t - 905))
+			recent[-1][0] > t ? pop(recent) : shift(recent);
+		push(recent, [ t, ...rates ]);
+		add_average(minutes, 300, 288, t, ...rates);
+		add_average(hours, 3600, 168, t, ...rates);
+	}
+	else
+		rates = [ 0, 0 ];
+	before = { now, rx, tx, dev: net.dev };
+	cpu = cpu_load(split(fs.readfile('/proc/stat'), '\n')[0], cpu);
+	count_flows(t, elapsed);
+	if (busy && t - ping_at >= 20) {
+		ping_at = t;
+		uloop.process('/bin/sh', [ '-c', `ping -c 1 -W 2 1.1.1.1 >${PING}.new 2>/dev/null; mv ${PING}.new ${PING}` ], {}, () => null);
+	}
+	if (t - saved_at >= SAVE_EVERY || t < saved_at)
+		save();
+	timer.set((busy ? WATCHED : ALONE) * 1000);
+}
+
+function names() {
+	const out = {}, uci = cursor();
+	for (let l in split(fs.readfile('/tmp/dhcp.leases') ?? '', '\n')) {
+		const f = split(l, ' ');
+		if (length(f) >= 4 && f[3] != '*')
+			out[lc(f[1])] = f[3];
+	}
+	uci.foreach('dhcp', 'host', s => {
+		for (let m in type(s.mac) == 'array' ? s.mac : split(s.mac ?? '', ' '))
+			if (m && s.name)
+				out[lc(m)] = s.name;
+	});
+	return out;
+}
+
+function devices() {
+	const t = time(), by = names(), out = [], ips = {};
+	const units = {};
+	for (let n in mesh.nodes ?? [])
+		units[n.name] = n.online;
+	for (let ip, mac in neighbours)
+		if (index(ip, ':') < 0)
+			ips[mac] = ip;
+	const all = { ...stations, ...(mesh.clients ?? {}), ...ips };
+	if (net.routed)
+		for (let mac in usage.devices)
+			all[mac] ??= true;
+	for (let mac in all) {
+		if (own_macs[mac] || ips[mac] == net.gateway && !net.routed)
+			continue;
+		const at = stations[mac] ?? mesh.clients?.[mac], u = usage.devices[mac], l = live[mac];
+		push(out, {
+			mac, ip: ips[mac], name: by[mac], online: units[by[mac] ?? ''] || t - (seen[mac] ?? 0) < ONLINE, unit: by[mac] in units, seen: seen[mac] ?? u?.t,
+			band: at?.band, node: at?.node, signal: at?.signal, port: at ? null : fdb[mac],
+			down: l?.down ?? [], up: l?.up ?? [], today: u?.d, month: u?.m
+		});
+	}
+	return out;
+}
+
+function ports() {
+	const out = [];
+	for (let dev in sort(fs.lsdir(SYS) ?? [])) {
+		if (devtype(dev) != 'dsa' && !match(dev, /^(eth[1-9]|wan)$/))
+			continue;
+		const up = read(`${SYS}/${dev}/carrier`) == '1';
+		push(out, { name: dev, up, speed: up ? +read(`${SYS}/${dev}/speed`) : 0, wan: dev == net.dev && net.routed, uplink: dev == net.dev });
+	}
+	return out;
+}
+
+function usb() {
+	const out = [];
+	for (let d in fs.glob('/sys/bus/usb/devices/[0-9]*-*') ?? [])
+		if (index(d, ':') < 0 && read(`${d}/bDeviceClass`) != '09')
+			push(out, { name: read(`${d}/product`) || 'USB', speed: +read(`${d}/speed`) });
+	return { present: length(fs.glob('/sys/bus/usb/devices/usb*') ?? []) > 0, devices: out };
+}
+
+function temperatures() {
+	const out = [];
+	for (let d in fs.glob('/sys/class/hwmon/hwmon*') ?? []) {
+		const v = +read(`${d}/temp1_input`);
+		if (v > 0)
+			push(out, { name: read(`${d}/name`), value: v / 1000.0 });
+	}
+	return out;
+}
+
+/* full: also what the hardware forwards; part: only what the processor saw. */
+function accounting(uci) {
+	if (read('/proc/sys/net/netfilter/nf_conntrack_acct') != '1')
+		return 'none';
+	return read('/sys/kernel/debug/hnat/hook_toggle') == 'enabled' && uci.get('turboacc', 'config', 'fastpath_mh_update_nfct') != '1' ? 'part' : 'full';
+}
+
+function home() {
+	const fresh = time() - watched > 60;
+	watched = time();
+	if (fresh)
+		timer.set(200);
+	const uci = cursor(), info = conn.call('system', 'info') ?? {}, disk = fs.statvfs('/overlay') ?? fs.statvfs('/');
+	const ping = match(fs.readfile(PING) ?? '', /time=([0-9.]+)/), pinged = fs.access(PING);
+	return {
+		time: time(), uptime: info.uptime, routed: net.routed, up: net.up, lan: net.lan, wan: net.wan, dev: net.dev,
+		online: pinged ? ping != null : null, ping: ping ? +ping[1] : null,
+		rates, flows: { count, max: +read('/proc/sys/net/netfilter/nf_conntrack_max') },
+		cpu: { load: cpu?.load, cores: length(filter(split(fs.readfile('/proc/cpuinfo'), '\n'), l => substr(l, 0, 9) == 'processor')) },
+		memory: info.memory, disk: disk ? { total: disk.blocks * disk.bsize, free: disk.bavail * disk.bsize } : null, temperatures: temperatures(),
+		offload: read('/sys/kernel/debug/hnat/hook_toggle') == 'enabled' ? 'hardware' : uci.get('firewall', '@defaults[0]', 'flow_offloading') == '1' ? 'software' : null,
+		congestion: read('/proc/sys/net/ipv4/tcp_congestion_control'), fullcone: uci.get('firewall', '@defaults[0]', 'fullcone') == '1',
+		accounting: accounting(uci), wifi: map(filter(sort(keys(wifi)), i => !wifi[i].hidden), i => wifi[i]),
+		mesh: mesh.nodes ? { nodes: mesh.nodes, role: mesh.role, agent: mesh.agent } : null,
+		ports: ports(), usb: usb(), devices: devices()
+	};
+}
+
+function traffic(range) {
+	const list = { '15m': recent, '24h': minutes, '7d': hours }[range] ?? recent;
+	return { time: time(), points: map(list, b => [ b[0], int(b[1]), int(b[2]) ]) };
+}
+
+/* Rows instead of objects, there can be thousands. */
+function connections() {
+	watched = time();
+	const out = [];
+	for (let c in read_flows()) {
+		const v = view_flow(c, own, is_local);
+		if (v && length(out) < 4000)
+			push(out, [ c.proto, c.state, v.host, v.remote, v.port, v.lport, v.down, v.up, v.inside ? 1 : 0, v.incoming ? 1 : 0 ]);
+	}
+	const macs = {};
+	for (let r in out)
+		if (r[2] != '')
+			macs[r[2]] = neighbours[r[2]];
+	return { time: time(), max: +read('/proc/sys/net/netfilter/nf_conntrack_max'), rows: out, macs, names: names() };
+}
+
+uloop.init();
+timer = uloop.timer(100, tick);
+/* Calls from the web pages carry the session as one more argument. ubus refuses what is not declared. */
+const WEB = { ubus_rpc_session: '' };
+conn.publish('panel.stats', {
+	home: { args: WEB, call: () => home() },
+	traffic: { args: { ...WEB, range: '' }, call: req => traffic(req.args.range) },
+	connections: { args: WEB, call: () => connections() }
+});
+uloop.signal('TERM', () => uloop.end());
+uloop.signal('INT', () => uloop.end());
+uloop.run();
+save();

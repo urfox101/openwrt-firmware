@@ -1,0 +1,10 @@
+{
+	"admin/routerdawn-translations/*": {
+		"action": {
+			"type": "function",
+			"module": "luci.controller.routerdawn",
+			"function": "action_translations"
+		},
+		"auth": {}
+	}
+}

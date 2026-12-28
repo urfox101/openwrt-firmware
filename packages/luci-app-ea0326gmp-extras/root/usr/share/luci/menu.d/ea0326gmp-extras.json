@@ -1,0 +1,16 @@
+{
+	"admin/panel-guest": {
+		"action": { "type": "alias", "path": "admin/panel-wifi/guest" },
+		"depends": { "acl": [ "ea0326gmp-extras" ] }
+	},
+	"admin/panel-wifi/guest": {
+		"action": { "type": "view", "path": "routerpanel/guest" },
+		"depends": { "acl": [ "ea0326gmp-extras" ] }
+	},
+	"admin/panel-more": {
+		"title": "更多功能",
+		"order": 4,
+		"action": { "type": "view", "path": "routerpanel/more" },
+		"depends": { "acl": [ "ea0326gmp-extras" ] }
+	}
+}

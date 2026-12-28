@@ -1,0 +1,11 @@
+{
+	"admin/network/firewall": {
+		"action": { "type": "alias", "path": "admin/network/firewall/simple" }
+	},
+	"admin/network/firewall/simple": {
+		"title": "簡易設定",
+		"order": 5,
+		"action": { "type": "view", "path": "routerpanel/firewall" },
+		"depends": { "acl": [ "ea0326gmp-extras" ] }
+	}
+}

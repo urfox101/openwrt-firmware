@@ -1,0 +1,10 @@
+#!/bin/sh
+# Router functions stay off on an access point. This also runs after an upgrade,
+# when the new image has every service switched on again.
+/usr/sbin/router-mode init
+# The page "網路防護" starts with these switched on, a choice made there stays.
+for o in scan_ban block_smtp block_smb; do
+	[ -n "$(uci -q get netguard.main.$o)" ] || uci -q set netguard.main.$o=1
+done
+uci -q commit netguard
+exit 0

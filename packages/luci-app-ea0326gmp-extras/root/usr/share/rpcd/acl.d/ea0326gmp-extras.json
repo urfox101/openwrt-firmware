@@ -1,0 +1,17 @@
+{
+	"ea0326gmp-extras": {
+		"description": "Guest Wi-Fi and feature overview",
+		"read": {
+			"ubus": {
+				"luci-rpc": [ "getHostHints" ],
+				"network.interface": [ "dump" ],
+				"uci": [ "changes", "get" ]
+			},
+			"uci": [ "dhcp", "firewall", "network", "routermode", "wireless" ]
+		},
+		"write": {
+			"ubus": { "uci": [ "add", "apply", "confirm", "delete", "set" ] },
+			"uci": [ "dhcp", "firewall", "network", "wireless" ]
+		}
+	}
+}

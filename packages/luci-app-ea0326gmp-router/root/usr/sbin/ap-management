@@ -1,0 +1,120 @@
+#!/bin/sh
+# Keeps an access point within reach when nobody gives it an address: after a
+# while without a DHCP lease it takes 192.168.1.1 until there is one.
+#
+# A unit that is new or has been reset (routermode.main.setup) goes further and
+# hands out addresses too, so that a computer plugged straight into it, or a
+# phone on its Wi-Fi, can open the setup guide. A second DHCP server would harm a home network. So it only
+# starts after asking for another one, stops as soon as a cable is plugged in or
+# a lease arrives, gives short leases, and names no gateway or DNS server.
+STATE=/var/run/ap-management-fallback
+PIDFILE=/var/run/ap-management-dhcp.pid
+LEASES=/tmp/ap-management.leases
+DEVICE=br-lan
+ADDRESS=192.168.1.1
+
+log() { logger -t ap-management "$*"; }
+uptime() { cut -d. -f1 /proc/uptime; }
+setup() { uci -q get routermode.main.setup; }
+lease() { ubus call network.interface.lan status 2>/dev/null | jsonfilter -e '@["ipv4-address"][0].address'; }
+serving() { [ -f "$PIDFILE" ] && [ -d "/proc/$(cat "$PIDFILE")" ]; }
+
+unserve() {
+	[ -f "$PIDFILE" ] || return 0
+	kill "$(cat "$PIDFILE")" 2>/dev/null
+	rm -f "$PIDFILE" "$LEASES"
+	log "stopped handing out addresses"
+}
+
+# $1: the address we have got; it may legitimately be the same one.
+remove_fallback() {
+	unserve
+	[ -f "$STATE" ] || return 0
+	[ "$1" = "$ADDRESS" ] || ip addr del "$ADDRESS/24" dev "$DEVICE" 2>/dev/null
+	rm -f "$STATE"
+}
+
+serve() {
+	serving && return 0
+	# Any answer means that somebody else is in charge here.
+	if udhcpc -i "$DEVICE" -n -q -f -t 3 -T 2 -s /bin/true >/dev/null 2>&1; then
+		log "there is another DHCP server, asking it for an address"
+		ubus call network.interface.lan renew
+		return 1
+	fi
+	dnsmasq --conf-file=/dev/null --port=0 --no-hosts --no-resolv --no-ping \
+		--interface="$DEVICE" --except-interface=lo --bind-interfaces \
+		--dhcp-range=192.168.1.100,192.168.1.199,255.255.255.0,2m \
+		--dhcp-option=3 --dhcp-option=6 --dhcp-leasefile="$LEASES" --pid-file="$PIDFILE" \
+		&& log "new unit without a DHCP server: open http://$ADDRESS/ to set it up"
+}
+
+cables() {
+	local p
+	for p in lan1 lan2 lan3 eth1; do
+		[ "$(cat "/sys/class/net/$p/carrier" 2>/dev/null)" = 1 ] && printf '%s ' "$p"
+	done
+}
+
+# A port passes nothing for a while after its cable is plugged in.
+settling() {
+	local p
+	for p in $1; do
+		case "$(cat "/sys/class/net/$DEVICE/brif/$p/state" 2>/dev/null)" in 1|2) return 0 ;; esac
+	done
+	return 1
+}
+
+new_cable() {
+	local p
+	for p in $1; do
+		case " $2 " in *" $p "*) ;; *) return 0 ;; esac
+	done
+	return 1
+}
+
+case "$1" in
+	clear) remove_fallback "$2"; exit 0 ;;
+esac
+
+trap 'remove_fallback; exit 0' TERM INT
+since=$(uptime)
+old=
+while :; do
+	# Leave a fixed address, and with it router mode, alone.
+	if [ "$(uci -q get network.lan.proto)" != dhcp ]; then
+		configured=$(uci -q get network.lan.ipaddr)
+		remove_fallback "${configured%%/*}"
+		sleep 5
+		continue
+	fi
+	now=$(uptime)
+	wired=$(cables)
+	fresh=$(setup)
+	have=$(lease)
+	[ -n "$fresh" ] && limit=10 || limit=60
+	if [ -n "$have" ]; then
+		remove_fallback "$have"
+		since=$now
+		# The guide was skipped, and by now the unit has a network.
+		[ "$fresh" != skipped ] || { uci -q delete routermode.main.setup; uci commit routermode; }
+	elif new_cable "$wired" "$old" || settling "$wired"; then
+		unserve
+		since=$now
+	elif [ $((now - since)) -ge "$limit" ] && [ -d "/sys/class/net/$DEVICE" ]; then
+		# Repeated while in use, to notice a router with this address.
+		if arping -D -q -c 2 -w 2 -I "$DEVICE" "$ADDRESS"; then
+			# DHCP can finish while we ask.
+			if [ ! -f "$STATE" ] && [ -z "$(lease)" ] && ip addr add "$ADDRESS/24" dev "$DEVICE"; then
+				touch "$STATE"
+				log "no DHCP lease: using $ADDRESS"
+			fi
+			if [ -f "$STATE" ] && [ -n "$fresh" ]; then serve; else unserve; fi
+		elif [ -f "$STATE" ]; then
+			remove_fallback
+			log "$ADDRESS is in use by another device, withdrawn"
+		fi
+	fi
+	old=$wired
+	[ -n "$fresh" ] && sleep 1 || sleep 5
+done

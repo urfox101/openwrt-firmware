@@ -1,0 +1,4 @@
+# Another WAN device or LAN subnet change: keep nftables rules in sync.
+case "$ACTION:$INTERFACE" in
+ifup:wan|ifup:wan6|ifup:lan) ubus -t 5 call netguard refresh >/dev/null 2>&1 & ;;
+esac

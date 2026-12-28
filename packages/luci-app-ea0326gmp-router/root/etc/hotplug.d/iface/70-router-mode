@@ -1,0 +1,2 @@
+# The address is new, so the name may have to be registered or changed.
+[ "$ACTION:$INTERFACE" = ifup:lan ] && start-stop-daemon -S -b -x /usr/sbin/router-mode -- name

@@ -1,0 +1,9 @@
+# The main router with PPPoE.
+--
+tailscale
+luci-app-watchcat luci-i18n-watchcat-zh-tw
+luci-app-wifischedule luci-i18n-wifischedule-zh-tw
+luci-app-wol luci-i18n-wol-zh-tw
+luci-app-statistics luci-i18n-statistics-zh-tw
+crowdsec-firewall-bouncer luci-app-crowdsec-firewall-bouncer
+uboot-envtools

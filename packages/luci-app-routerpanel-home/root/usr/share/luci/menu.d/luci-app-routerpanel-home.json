@@ -1,0 +1,8 @@
+{
+	"admin/panel-home": {
+		"title": "首頁",
+		"order": 1,
+		"action": { "type": "view", "path": "routerpanel/home" },
+		"depends": { "acl": [ "luci-app-routerpanel-home" ] }
+	}
+}

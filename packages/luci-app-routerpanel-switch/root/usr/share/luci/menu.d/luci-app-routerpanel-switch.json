@@ -1,0 +1,8 @@
+{
+	"admin/panel-switch": {
+		"title": "交換器與 VLAN",
+		"order": 3,
+		"action": { "type": "view", "path": "routerpanel/switch" },
+		"depends": { "acl": [ "luci-app-routerpanel-switch" ] }
+	}
+}

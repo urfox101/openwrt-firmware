@@ -1,0 +1,163 @@
+{#
+	Router Slate: console style theme for LuCI.
+	Page skeleton follows luci-theme-material, so its menu script and
+	stylesheet keep working.
+
+	luci-theme-material: Copyright 2015-2017 Lutty Yang <lutty@wcan.in>
+	luci-theme-bootstrap: Copyright 2008-2016 Jo-Philipp Wich <jow@openwrt.org>
+
+	Licensed to the public under the Apache License 2.0
+-#}
+
+{%
+	import { glob, stat } from 'fs';
+	import { getuid, getspnam, hash } from 'luci.core';
+	import { cursor } from 'uci';
+
+	const boardinfo = ubus.call('system', 'board') ?? {};
+	const ssids = [];
+	const panel = match(join('/', ctx.path), /^admin\/panel-/);
+
+	/* Changes with the firmware and the installed catalogs, so that the browser may keep the translations. */
+	const catalogs = join(' ', map(glob(`/usr/lib/lua/luci/i18n/*.${dispatcher.lang}.lmo`), f => {
+		const s = stat(f);
+		return `${f}:${s?.size}:${s?.mtime}`;
+	}));
+	const translations = sprintf('%08x', hash(`${boardinfo.release?.revision} ${catalogs}`));
+	let mode = 'AP';
+
+	if (ctx.authsession) {
+		const c = cursor();
+
+		c.foreach('wireless', 'wifi-iface', s => {
+			if ((s.mode ?? 'ap') == 'ap' && s.disabled != '1' && c.get('wireless', s.device, 'disabled') != '1' && substr(s['.name'], 0, 6) != 'meshd_' && s.ssid && !(s.ssid in ssids))
+				push(ssids, s.ssid);
+		});
+		if ((c.get('routermode', 'main', 'mode') || (c.get('network', 'wan', 'proto') ? 'router' : 'ap')) == 'router')
+			mode = '路由器';
+		else if (c.get('wireless', 'repeater', 'mode') == 'sta' && c.get('wireless', 'repeater', 'disabled') != '1')
+			mode = '中繼';
+		else if (c.get('meshd', 'main', 'enabled') == '1' && c.get('meshd', 'main', 'role') == 'agent')
+			mode = 'EasyMesh 成員';
+	}
+
+	http.prepare_content('text/html; charset=UTF-8');
+-%}
+
+<!DOCTYPE html>
+<html lang="{{ dispatcher.lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="{{ replace(media, /routerslate$/, 'material') }}/cascade.css">
+<link rel="stylesheet" href="{{ media }}/cascade.css?v=6">
+{% if (panel): %}
+<link rel="stylesheet" href="{{ resource }}/routerpanel/panel.css?v=8">
+{% endif %}
+<link rel="icon" href="{{ media }}/logo.svg" sizes="any">
+{% if (node?.css): %}
+<link rel="stylesheet" href="{{ resource }}/{{ node.css }}">
+{% endif %}
+<script src="{{ dispatcher.build_url('admin/routerslate-translations', dispatcher.lang) }}?v={{ translations }}"></script>
+<script src="{{ resource }}/cbi.js"></script>
+<title>{{ striptags(`${boardinfo.hostname ?? '?'}${dispatched?.title ? ` | ${_(dispatched.title)}` : ''}`) }}</title>
+{% if (css): %}
+<style title="text/css">{{ css }}</style>
+{% endif %}
+</head>
+<body class="lang_{{ dispatcher.lang }} {{ ctx.authsession ? 'logged-in' : '' }} {{ length(ctx.path) ? `node-${join('-', ctx.path)}` : 'node-main-login' }}" data-page="{{ entityencode(join('-', ctx.path), true) }}">
+<header>
+	<div class="fill">
+		<div class="container">
+			<span class="showSide"></span>
+			<a class="brand" href="{{ ctx.authsession ? dispatcher.build_url('admin') : '#' }}">{{ entityencode(boardinfo.model ?? boardinfo.hostname ?? '?') }}</a>
+			{% if (ctx.authsession): %}
+			<dl class="facts">
+				<div><dt>運作模式</dt><dd>{{ mode }}</dd></div>
+				<div><dt>韌體版本</dt><dd>{{ entityencode(boardinfo.release?.version ?? '?') }}</dd></div>
+				<div><dt>Wi-Fi 名稱</dt><dd>{{ length(ssids) ? entityencode(join('、', ssids)) : '已關閉' }}</dd></div>
+			</dl>
+			{% endif %}
+			<span class="status" id="indicators"></span>
+		</div>
+	</div>
+</header>
+<div class="main">
+	<div class="loading"><span><div class="loading-img"></div>{{ _('Collecting data...') }}</span></div>
+	<div class="main-left" id="mainmenu" style="display:none"></div>
+	<script>
+	/* Show the menu of the previous page until LuCI has drawn its own, so that it does not blink. */
+	(function(menu, key) {
+		try {
+			{% if (!ctx.authsession): %}
+			sessionStorage.removeItem(key);
+			{% else %}
+			const kept = innerWidth > 1152 && JSON.parse(sessionStorage.getItem(key));
+			if (kept) {
+				menu.innerHTML = kept.html;
+				menu.style.display = '';
+				const old = menu.firstElementChild;
+				old.querySelectorAll('.active').forEach(e => e.classList.remove('active'));
+				old.querySelectorAll('a[href]:not(.menu)').forEach(a => {
+					if (location.pathname !== a.pathname && !location.pathname.startsWith(a.pathname + '/'))
+						return;
+					a.parentNode.classList.add('active');
+					const slide = a.closest('.slide');
+					if (slide) {
+						slide.classList.add('active');
+						slide.firstElementChild.classList.add('active');
+					}
+				});
+				menu.scrollTop = kept.top;
+				new MutationObserver((_, watch) => {
+					if (menu.children.length > 1) {
+						const top = menu.scrollTop;
+						old.remove();
+						menu.scrollTop = top;
+						watch.disconnect();
+					}
+				}).observe(menu, { childList: true });
+			}
+			addEventListener('pagehide', () => {
+				if (menu.lastElementChild)
+					sessionStorage.setItem(key, JSON.stringify({ html: menu.lastElementChild.outerHTML, top: menu.scrollTop }));
+			});
+			{% endif %}
+		} catch (e) {}
+	})(document.getElementById('mainmenu'), 'routerslate.menu');
+	</script>
+	<div class="main-right">
+		<div class="modemenu-buttons" style="display:none">
+			<ul id="modemenu"></ul>
+		</div>
+		<div class="darkMask"></div>
+		<div id="maincontent">
+			<div class="container">
+				{% if (getuid() == 0 && getspnam('root')?.pwdp === '' && ctx.authsession): %}
+					<div class="alert-message warning">
+						<h4>{{ _('No password set!') }}</h4>
+						<p>{{ _('There is no password set on this router. Please configure a root password to protect the web interface.') }}</p>
+						{% if (dispatcher.lookup("admin/system/admin")): %}
+						  <div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/admin") }}">{{ _('Go to password configuration...') }}</a></div>
+						{% endif %}
+					</div>
+				{% endif %}
+
+				{% if (boardinfo?.rootfs_type == "initramfs"): %}
+					<div class="alert-message warning">
+						<h4>{{ _('System running in recovery (initramfs) mode.') }}</h4>
+						<p>{{ _('No changes to settings will be stored and are lost after rebooting. This mode should only be used to install a firmware upgrade') }}</p>
+						{% if (dispatcher.lookup("admin/system/flash")): %}
+						  <div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/flash") }}">{{ _('Go to firmware upgrade...') }}</a></div>
+						{% endif %}
+					</div>
+				{% endif %}
+
+				<noscript>
+					<div class="alert-message warning">
+						<h4>{{ _('JavaScript required!') }}</h4>
+						<p>{{ _('You must enable JavaScript in your browser or LuCI will not work properly.') }}</p>
+					</div>
+				</noscript>
+
+				<div id="tabmenu" style="display:none"></div>

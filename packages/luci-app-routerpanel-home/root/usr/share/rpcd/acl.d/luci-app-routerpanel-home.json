@@ -1,0 +1,18 @@
+{
+	"luci-app-routerpanel-home": {
+		"description": "Router panel: home page with traffic, devices and connections",
+		"read": {
+			"ubus": {
+				"luci-rpc": [ "getHostHints" ],
+				"network.rrdns": [ "lookup" ],
+				"panel.stats": [ "home", "traffic", "connections" ],
+				"system": [ "board" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"system": [ "reboot" ]
+			}
+		}
+	}
+}

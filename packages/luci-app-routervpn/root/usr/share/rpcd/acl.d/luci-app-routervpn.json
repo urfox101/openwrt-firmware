@@ -1,0 +1,23 @@
+{
+	"luci-app-routervpn": {
+		"description": "VPN with Tailscale and WireGuard",
+		"read": {
+			"ubus": {
+				"luci-rpc": [ "getHostHints" ],
+				"luci.tailnet": [ "status" ],
+				"luci.wireguard": [ "getWgInstances" ],
+				"network.interface": [ "dump" ],
+				"uci": [ "changes", "get" ]
+			},
+			"uci": [ "ddns", "dhcp", "firewall", "netguard", "network", "routermode" ]
+		},
+		"write": {
+			"ubus": {
+				"luci.tailnet": [ "start", "stop", "logout" ],
+				"luci.wireguard": [ "generateKeyPair", "generatePsk" ],
+				"uci": [ "add", "apply", "confirm", "delete", "set" ]
+			},
+			"uci": [ "firewall", "netguard", "network" ]
+		}
+	}
+}

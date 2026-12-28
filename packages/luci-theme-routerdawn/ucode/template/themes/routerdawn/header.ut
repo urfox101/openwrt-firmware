@@ -1,0 +1,109 @@
+{#
+	Router Dawn: a theme for LuCI with a side menu, light and dark.
+	The styles of the settings pages come from luci-theme-bootstrap.
+
+	luci-theme-bootstrap: Copyright 2008-2022 Jo-Philipp Wich <jo@mein.io>
+	Licensed to the public under the Apache License 2.0
+-#}
+
+{%
+	import { glob, stat } from 'fs';
+	import { getuid, getspnam, hash } from 'luci.core';
+
+	const boardinfo = ubus.call('system', 'board') ?? {};
+	const base = replace(media, /routerdawn$/, 'bootstrap');
+
+	/* Changes with the firmware and the installed catalogs, so that the browser may keep the translations. */
+	const catalogs = join(' ', map(glob(`/usr/lib/lua/luci/i18n/*.${dispatcher.lang}.lmo`), f => {
+		const s = stat(f);
+		return `${f}:${s?.size}:${s?.mtime}`;
+	}));
+	const translations = sprintf('%08x', hash(`${boardinfo.release?.revision} ${catalogs}`));
+
+	http.prepare_content('text/html; charset=UTF-8');
+-%}
+
+<!DOCTYPE html>
+<html lang="{{ dispatcher.lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="darkreader-lock">
+<title>{{ striptags(`${boardinfo.hostname ?? '?'}${dispatched?.title ? ` | ${_(dispatched.title)}` : ''}`) }}</title>
+<script>
+/* Before anything is drawn: the chosen brightness, or that of the computer. */
+(function(root, system) {
+	function kept(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+	function draw() { root.dataset.darkmode = kept('routerdawn.dark') || String(system.matches); }
+	system.addEventListener('change', draw);
+	draw();
+	if (kept('routerdawn.fold') === 'true')
+		root.dataset.fold = 'true';
+})(document.documentElement, matchMedia('(prefers-color-scheme: dark)'));
+</script>
+<link rel="stylesheet" href="{{ base }}/cascade.css">
+<link rel="stylesheet" media="only screen and (max-width: 854px)" href="{{ base }}/mobile.css">
+<link rel="stylesheet" href="{{ resource }}/routerpanel/panel.css?v=8">
+<link rel="stylesheet" href="{{ media }}/cascade.css?v=1">
+<link rel="icon" href="{{ media }}/icon.png" sizes="96x96">
+{% if (node?.css): %}
+<link rel="stylesheet" href="{{ resource }}/{{ node.css }}">
+{% endif %}
+{% if (css): %}
+<style title="text/css">{{ css }}</style>
+{% endif %}
+<script src="{{ dispatcher.build_url('admin/routerdawn-translations', dispatcher.lang) }}?v={{ translations }}"></script>
+<script src="{{ resource }}/cbi.js"></script>
+</head>
+<body class="lang_{{ dispatcher.lang }}{{ blank_page ? ' rd-login' : '' }}" data-page="{{ entityencode(join('-', ctx.request_path), true) }}">
+{% if (!blank_page): %}
+<aside class="rd-side" id="rd-side">
+	<a class="rd-brand" href="{{ dispatcher.build_url('admin') }}">
+		<img src="{{ media }}/icon.png" alt="" width="40" height="40">
+		<span><b>{{ entityencode(boardinfo.hostname ?? '?') }}</b><small>{{ entityencode(boardinfo.release?.version ?? '') }}</small></span>
+	</a>
+	<nav id="rd-menu" aria-label="主選單"></nav>
+	<div class="rd-tools">
+		<button type="button" id="rd-dark" title="切換深色或淺色" aria-label="切換深色或淺色"></button>
+		<button type="button" id="rd-fold" title="收合或展開選單" aria-label="收合或展開選單"></button>
+	</div>
+	<script>
+	/* The menu of the page before, until LuCI has made its own, so that it does not blink. */
+	try { document.getElementById('rd-menu').innerHTML = {{ ctx.authsession ? "sessionStorage.getItem('routerdawn.menu') || ''" : "''" }}; } catch (e) {}
+	</script>
+</aside>
+<div class="rd-shade" id="rd-shade"></div>
+<div class="rd-main">
+	<div class="rd-top">
+		<button type="button" id="rd-open" aria-label="開啟選單" aria-controls="rd-side" aria-expanded="false"></button>
+		<b>{{ entityencode(boardinfo.hostname ?? '?') }}</b>
+		<header><div id="indicators"></div></header>
+	</div>
+	<ul id="modemenu" style="display:none"></ul>
+	<main id="maincontent">
+		{% if (getuid() == 0 && getspnam('root')?.pwdp === '' && ctx.authsession): %}
+		<div class="alert-message warning">
+			<h4>{{ _('No password set!') }}</h4>
+			<p>{{ _('There is no password set on this router. Please configure a root password to protect the web interface.') }}</p>
+			{% if (dispatcher.lookup("admin/system/admin")): %}
+			<div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/admin") }}">{{ _('Go to password configuration...') }}</a></div>
+			{% endif %}
+		</div>
+		{% endif %}
+		{% if (boardinfo.rootfs_type == "initramfs"): %}
+		<div class="alert-message warning">
+			<h4>{{ _('System running in recovery (initramfs) mode.') }}</h4>
+			<p>{{ _('No changes to settings will be stored and are lost after rebooting. This mode should only be used to install a firmware upgrade') }}</p>
+			{% if (dispatcher.lookup("admin/system/flash")): %}
+			<div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/flash") }}">{{ _('Go to firmware upgrade...') }}</a></div>
+			{% endif %}
+		</div>
+		{% endif %}
+		<noscript>
+			<div class="alert-message warning">
+				<h4>{{ _('JavaScript required!') }}</h4>
+				<p>{{ _('You must enable JavaScript in your browser or LuCI will not work properly.') }}</p>
+			</div>
+		</noscript>
+		<div id="tabmenu" style="display:none"></div>
+{% endif %}

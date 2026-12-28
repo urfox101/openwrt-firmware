@@ -1,0 +1,8 @@
+{
+	"admin/panel-mesh": {
+		"title": "無線 Mesh",
+		"order": 3,
+		"action": { "type": "view", "path": "routerpanel/mesh" },
+		"depends": { "acl": [ "ea0326gmp-mesh" ] }
+	}
+}

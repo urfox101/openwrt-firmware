@@ -1,0 +1,27 @@
+#!/bin/sh /etc/rc.common
+# Second net under the kernel's own check: a LAN port of the MT7531 switch can
+# come out of a boot with a wrong selector field in its advertisement (register
+# 4, low five bits, always 1 for Ethernet). It then never gets a link.
+START=99
+EXTRA_COMMANDS="check"
+EXTRA_HELP="	check	Repair the ports now"
+DEVICES="${DEVICES:-/sys/bus/mdio_bus/devices}"
+
+boot() { (sleep 20; check; sleep 60; check) </dev/null >/dev/null 2>&1 & }
+
+start() { :; }
+
+check() {
+	local d port v fixed
+	for d in "$DEVICES"/mt7530*:0[0-4]; do
+		[ "$(cat "$d/phy_id" 2>/dev/null)" = 0x03a29441 ] || continue
+		port=${d##*:0}
+		v=$(switch phy cl22 r "$port" 4 2>/dev/null | sed -n 's/.*value=0x\([0-9a-f]*\).*/\1/p')
+		[ -n "$v" ] || continue
+		[ $((0x$v & 31)) -ne 1 ] || continue
+		fixed=$(printf '0x%x' $(((0x$v & ~31) | 1)))
+		logger -t portcheck -p daemon.warn "port $port advertises 0x$v, writing $fixed"
+		switch phy cl22 w "$port" 4 "$fixed" >/dev/null 2>&1
+		switch phy cl22 w "$port" 0 0x1340 >/dev/null 2>&1
+	done
+}

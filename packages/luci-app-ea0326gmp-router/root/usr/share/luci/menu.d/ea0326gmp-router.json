@@ -1,0 +1,143 @@
+{
+	"admin/panel-start": {
+		"title": "設定導覽",
+		"order": 0,
+		"action": {
+			"type": "view",
+			"path": "routerpanel/wizard"
+		},
+		"depends": {
+			"acl": [
+				"ea0326gmp-router"
+			],
+			"uci": {
+				"routermode": {
+					"main": {
+						"setup": "pending"
+					}
+				}
+			}
+		}
+	},
+	"admin/panel-wizard": {
+		"action": {
+			"type": "view",
+			"path": "routerpanel/wizard"
+		},
+		"depends": {
+			"acl": [
+				"ea0326gmp-router"
+			]
+		}
+	},
+	"admin/panel-mode": {
+		"title": "運作模式",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "routerpanel/mode"
+		},
+		"depends": {
+			"acl": [
+				"ea0326gmp-router"
+			]
+		}
+	},
+	"admin/panel-router": {
+		"title": "路由功能",
+		"order": 3,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [
+				"ea0326gmp-router"
+			],
+			"uci": {
+				"routermode": {
+					"main": {
+						"mode": "router"
+					}
+				}
+			}
+		}
+	},
+	"admin/panel-router/online": {
+		"action": {
+			"type": "alias",
+			"path": "admin/panel-family"
+		},
+		"depends": {
+			"acl": [
+				"ea0326gmp-router"
+			],
+			"uci": {
+				"routermode": {
+					"main": {
+						"mode": "router"
+					}
+				}
+			}
+		},
+		"firstchild_ineligible": true
+	},
+	"admin/panel-router/adblock": {
+		"title": "廣告阻擋",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "routerpanel/adguard"
+		},
+		"depends": {
+			"acl": [
+				"ea0326gmp-router"
+			],
+			"uci": {
+				"routermode": {
+					"main": {
+						"mode": "router"
+					}
+				}
+			}
+		}
+	},
+	"admin/panel-router/vpn": {
+		"action": {
+			"type": "alias",
+			"path": "admin/panel-vpn"
+		},
+		"depends": {
+			"acl": [
+				"ea0326gmp-router"
+			],
+			"uci": {
+				"routermode": {
+					"main": {
+						"mode": "router"
+					}
+				}
+			}
+		},
+		"firstchild_ineligible": true
+	},
+	"admin/panel-router/protect": {
+		"title": "網路防護",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "routerpanel/protect"
+		},
+		"depends": {
+			"acl": [
+				"ea0326gmp-router"
+			],
+			"uci": {
+				"routermode": {
+					"main": {
+						"mode": "router"
+					}
+				}
+			}
+		}
+	}
+}

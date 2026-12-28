@@ -1,0 +1,185 @@
+/* Router Slate: glass panels and brushed metal on a walnut desk. Widget
+ * structure comes from luci-theme-material, which header.ut loads first; this file repaints it and replaces
+ * the header and the side menu. The icons live in luci-app-routerpanel. */
+
+:root{color-scheme:dark;
+	--wood:#2b1d14;--deep:#1a120c;--panel:#3a2c22;--cell:#4b3b2f;--edge:#ffe8cd29;--field:#120b07a6;--field-edge:#a3907c;
+	--text:#f8f1e7;--muted:#d8c9b7;--brass:#edc87f;--aqua:#93dcd1;--ink:#2a1c0c;
+	--glass:linear-gradient(160deg,#fff0de24,#fff0de12);--rim:inset 0 1px 0 #fff4e42e,0 10px 28px #0000004d;
+	--metal:repeating-linear-gradient(90deg,#ffffff0a 0 1px,#0000 1px 3px),linear-gradient(#675c50,#40372f 48%,#2e2721);
+	--brass-metal:repeating-linear-gradient(90deg,#ffffff1f 0 1px,#0000 1px 3px),linear-gradient(#f8dfa6,#e0b867 52%,#cfa250);
+	--white-color:var(--panel);--white-color-low:#fff0de0d;--black-color:var(--text);--black-color-low:var(--text);
+	--gray-color:var(--cell);--gray-color-high:var(--field-edge);
+	--main-color:var(--brass);--secondary-color:var(--aqua);
+	--header-bg:#40372f;--header-color:var(--text);--bar-bg:#3f8f86;
+	--menu-bg-color:#0000;--menu-color:var(--muted);--menu-color-hover:var(--text);--main-menu-color:var(--text);
+	--submenu-bg-hover:#fff0de14;--submenu-bg-hover-active:#fff0de1f;
+	--dark-blue-color:var(--cell);--dark-blue-color-high:var(--field-edge);--on-dark-blue-color:var(--text);
+	--light-blue-color:var(--brass);--light-blue-color-high:var(--brass);--on-light-blue-color:var(--ink);
+	--red-color:#a63d2b;--red-color-high:#cf6049;--on-red-color:#fff;
+	--yellow-color:#7a5a18;--yellow-color-high:#a37a28;--on-yellow-color:#fff;
+	--green-color:#2d7449;--green-color-high:#46976a;--on-green-color:#fff;
+	--notice-color:#25574f;--on-notice-color:#fff;--warning-color:#6b4a17;--on-warning-color:#fff;
+	--danger-color:#84311f;--on-danger-color:#fff;--success-color:#25603a;--on-success-color:#fff;
+	--error-color:#ffa391;--on-error-color:var(--ink);
+	--font-body:"Noto Sans TC","Microsoft JhengHei","PingFang TC","Microsoft Yahei",sans-serif}
+
+/* The desk stays still while the panels scroll over it (pseudo-element avoids iOS Safari fixed-bg jank). */
+body{background:var(--wood)!important;color:var(--text)}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:var(--wood) url(walnut.webp) center/cover no-repeat;pointer-events:none}
+.main,.main>.main-right,.main-right>#maincontent{background:none!important;color:var(--text)}
+.main{scroll-padding:1rem 0 6rem;scrollbar-color:#8f7b66 #0000}
+/* Waiting shows only when it takes long; a page that is ready at once does not blink. */
+.main>.loading{background:none;opacity:0;transition:none;animation:rs-wait 0s .7s forwards}
+#view>.spinning:only-of-type{animation:rs-wait .15s .25s both}
+@keyframes rs-wait{from{opacity:0}to{opacity:1}}
+.main>.loading>span{color:var(--muted)}
+a{color:var(--aqua)}
+hr,h1,h2{border-color:var(--edge)}
+footer,footer>a{color:var(--muted);text-shadow:none}
+
+/* header: a brushed metal bar */
+header,header>.fill{background:var(--metal)}
+header{box-shadow:0 1px 0 #1a120c,0 6px 18px #0006;border-bottom:2px solid #c79c50}
+header>.fill{background:none}
+header>.fill>.container{margin:0;padding:0 1.25rem;height:calc(4rem - 2px);display:flex;align-items:center;gap:2rem}
+header>.fill>.container>.brand{position:static;display:flex;align-items:center;gap:.6rem;font-size:1.3rem;font-weight:700;cursor:pointer;white-space:nowrap;text-shadow:0 1px 2px #0009}
+header>.fill>.container>.brand::before{content:"";width:2.3rem;height:2.3rem;background:url(../resources/routerpanel/icons/ap.webp) center/contain no-repeat}
+header .facts{display:flex;gap:.6rem;margin:0;min-width:0}
+header .facts div{min-width:0;padding:.3rem .95rem;border-radius:12px;background:#120b0766;box-shadow:inset 0 1px 3px #0009,0 1px 0 #ffffff1a}
+header .facts dt{font-size:.72rem;line-height:1.3;color:var(--muted)}
+header .facts dd{margin:0;font-size:.86rem;line-height:1.35;color:var(--brass);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header>.fill>.container>.status{position:static;margin-left:auto;float:none}
+header .showSide{flex:none;margin:0;top:0}
+#indicators [data-indicator]{white-space:nowrap;color:var(--text)!important;border:1px solid var(--field-edge);border-radius:10px;padding:.3rem .8rem;background:var(--cell)!important}
+
+/* side menu: smoked glass. No backdrop-filter anywhere: blurring a dark, even
+ * desk is hard to see, but costs a slow phone or PC most of every frame. */
+.main-left{background:#1b110bd9;border-right:1px solid var(--edge);scrollbar-width:thin;scrollbar-color:#8f7b66 #0000}
+.main>.main-left>.nav{margin:0;padding:.8rem .6rem}
+.main>.main-left>.nav>li{border-radius:14px;margin-bottom:.2rem}
+.main>.main-left>.nav>.slide>.menu,.main>.main-left>.nav>li>[data-title]:not([data-title=""]){font-size:.95rem;min-height:2.9rem;padding:.3rem .7rem;border-radius:14px;border:1px solid #0000;color:var(--text)!important}
+.main>.main-left>.nav>li:hover{background:none}
+.main>.main-left>.nav>li>a:hover{background:var(--submenu-bg-hover)}
+.main>.main-left>.nav>li.active{background:none}
+.main>.main-left>.nav>li.active>[data-title]:not([data-title=""]){background:var(--brass-metal);color:var(--ink)!important;font-weight:700;border-color:#f8dfa6;box-shadow:0 3px 10px #0006}
+.main>.main-left>.nav>.slide.active>.menu{background:var(--submenu-bg-hover-active)}
+.main>.main-left>.nav>.slide>.slide-menu{background:none;padding:.2rem 0 .4rem 2.55rem}
+.main>.main-left>.nav>.slide>.slide-menu>li{border-radius:10px}
+.main>.main-left>.nav>.slide>.slide-menu>li>a{padding:.4rem .8rem;font-size:.85rem}
+.main>.main-left>.nav>.slide>.slide-menu>.active,.main>.main-left>.nav>.slide>.slide-menu>.active:hover{background:var(--submenu-bg-hover-active)}
+.main>.main-left>.nav>.slide>.slide-menu>.active>a{color:var(--brass);font-weight:700}
+.main>.main-left>.nav>.slide>.menu::before{filter:invert(1);right:12px}
+/* The everyday pages come first, LuCI's own menus follow as a second group. */
+.main>.main-left>.nav>li:not(.slide)+.slide{margin-top:.8rem;overflow:visible}
+.main>.main-left>.nav>li:not(.slide)+.slide:not(:has(a[href*="/panel-router"]))::before{content:"進階";display:block;padding:.8rem .8rem .35rem;border-top:1px solid var(--edge);font-size:.78rem;color:var(--muted)}
+.main>.main-left>.nav>li:last-child{margin:.8rem 0 1rem;padding:.7rem 0 0;border-top:1px solid var(--edge);border-radius:0}
+.main>.main-left>.nav>li:last-child::before{content:none}
+
+/* icons, one per menu entry */
+.main>.main-left>.nav>li>a:not(.menu)::before{content:"";flex:none;width:1.9rem;height:1.9rem;margin-right:.7rem;background:var(--i,none) center/contain no-repeat;filter:drop-shadow(0 1px 2px #0008)}
+.nav a[href$="/panel-home"]{--i:url(../resources/routerpanel/icons/speed.webp)}
+.nav a[href$="/panel-map"]{--i:url(../resources/routerpanel/icons/map.webp)}
+.nav a[href$="/panel-start"]{--i:url(../resources/routerpanel/icons/tools.webp)}
+.nav a[href$="/panel-mode"]{--i:url(../resources/routerpanel/icons/route.webp)}
+.nav>.slide:has(a[href*="/panel-router/"]){--i:url(../resources/routerpanel/icons/router.webp)}
+.nav a[href$="/panel-wifi"]{--i:url(../resources/routerpanel/icons/wifi.webp)}
+.nav a[href$="/panel-family"]{--i:url(../resources/routerpanel/icons/guest.webp)}
+.nav a[href$="/panel-vpn"]{--i:url(../resources/routerpanel/icons/vpn.webp)}
+.nav a[href$="/panel-switch"]{--i:url(../resources/routerpanel/icons/lan.webp)}
+.nav a[href$="/panel-easymesh"]{--i:url(../resources/routerpanel/icons/mesh.webp)}
+.nav a[href$="/panel-mesh"]{--i:url(../resources/routerpanel/icons/mesh.webp)}
+.nav a[href$="/panel-more"]{--i:url(../resources/routerpanel/icons/more.webp)}
+.nav a[href$="/panel-setup"]{--i:url(../resources/routerpanel/icons/setup.webp)}
+.nav a[href$="/logout"]{--i:url(../resources/routerpanel/icons/logout.webp)}
+.main>.main-left>.nav>.slide>.menu{padding-left:3.3rem;background:var(--i,none) .7rem center/1.9rem no-repeat}
+.main>.main-left>.nav>.slide.active>.menu,.main>.main-left>.nav>.slide>.menu:hover{background:var(--i,none) .7rem center/1.9rem no-repeat,linear-gradient(#fff0de1a,#fff0de1a)}
+.nav>.slide:has(a[href*="/admin/status/"]){--i:url(../resources/routerpanel/icons/status.webp)}
+.nav>.slide:has(a[href*="/admin/system/"]){--i:url(../resources/routerpanel/icons/system.webp)}
+.nav>.slide:has(a[href*="/admin/services/"]){--i:url(../resources/routerpanel/icons/services.webp)}
+.nav>.slide:has(a[href*="/admin/network/"]){--i:url(../resources/routerpanel/icons/network.webp)}
+.nav>.slide:has(a[href*="/admin/vpn/"]){--i:url(../resources/routerpanel/icons/vpn.webp)}
+.nav>.slide:has(a[href*="/admin/nas/"]){--i:url(../resources/routerpanel/icons/package.webp)}
+
+#maincontent>.container .rp{margin:0 -1rem;border-radius:0;background:none}
+
+/* LuCI's own sections. No backdrop-filter here: it would trap open dropdowns
+ * below the next section. */
+.cbi-section,.Firewall form,[data-tab-title],#iptables,#cbi-network>.cbi-section-node,#cbi-wireless>.cbi-section-node,#cbi-wireless>#wifi_assoclist_table,[data-page^="admin-system-admin"]:not(.node-main-login) .cbi-map:not(#cbi-dropbear),[data-page="admin-system-package-manager"] #maincontent>.container,.node-main-login>.main .container{color:var(--text);background:var(--glass),#2b1d14b8;border:1px solid var(--edge);border-radius:20px;box-shadow:var(--rim)}
+.cbi-section .cbi-section,.cbi-section [data-tab-title],.cbi-modal .cbi-section,.node-main-login .cbi-section,.cbi-map [data-tab-title] .cbi-section{background:none;border:0;box-shadow:none;border-radius:0}
+.cbi-section>h3:first-child,.panel-title,h1,h2,h3,h4,h5,h6{color:var(--text);border-color:var(--edge)}
+.cbi-section>h3:first-child,.panel-title{font-weight:600}
+.cbi-map-descr,.cbi-section-descr,.cbi-value-description{color:var(--muted);opacity:1}
+table,.table{box-shadow:0 0 0 1px var(--edge);border-radius:12px}
+tr>td,tr>th,.tr>.td,.tr>.th,.cbi-section-table-row::before{border-color:var(--edge)}
+.tr.table-titles,.cbi-section-table-titles,.th,th{background:#fff0de14;color:var(--brass)}
+.cbi-rowstyle-1,.cbi-rowstyle-2,.cbi-section-table-row,body:not(.Interfaces) .cbi-rowstyle-2:first-child{background:transparent!important}
+.cbi-section-node-tabbed{border-radius:0 0 14px 14px}
+.cbi-section-error{background:#6b2a1d;color:var(--text);border-radius:14px}
+.tabs{margin:1rem 0 0;padding:.3rem;background:#140c0799;border:1px solid var(--edge);border-radius:16px}
+.tabs>li,.tabs>li[class~="active"],.tabs>li:hover{padding:0;border:0}
+.tabs>li>a{display:block;padding:.45rem 1rem;border-radius:12px;color:var(--muted)}
+.tabs>li>a:hover{background:var(--submenu-bg-hover)}
+.tabs>li[class~="active"]>a{background:var(--brass-metal);color:var(--ink);font-weight:700}
+.cbi-tabmenu{border-color:var(--edge);border-radius:16px 16px 0 0;overflow:hidden}
+.cbi-tabmenu+.cbi-section{border-radius:0 0 20px 20px}
+.cbi-tabmenu>li>a{color:var(--muted)}
+.cbi-tabmenu>li{border-radius:12px 12px 0 0}
+.cbi-tabmenu>li[class~="cbi-tab"]{background:#fff0de1f}
+.cbi-tabmenu>li[class~="cbi-tab"]>a{color:var(--brass);font-weight:700}
+.cbi-tabmenu>li:hover{background:#fff0de14}
+.alert,.alert-message{border-radius:16px!important;border:1px solid #ffffff2e;text-shadow:none}
+#maincontent>.container>.alert-message{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 1rem;padding:.6rem 1.1rem}
+#maincontent>.container>.alert-message>*{grid-column:1;margin:.15rem 0}
+#maincontent>.container>.alert-message>.right{grid-area:1/2/span 2}
+#maincontent>.container>.alert-message>p{font-weight:400}
+
+/* form controls */
+select,input,textarea,.cbi-dropdown,.cbi-dynlist>.item{color:var(--text);border-color:var(--field-edge)}
+input:not([type=checkbox]):not([type=radio]):not(.cbi-button),select,textarea,.cbi-dropdown:not(.btn):not(.cbi-button){background-color:var(--field);border:1px solid var(--field-edge);border-radius:12px;padding-left:.95rem}
+.cbi-dynlist>.item{border-radius:12px}
+input[type=checkbox],input[type=radio]{accent-color:var(--brass)}
+select option{background:var(--panel);color:var(--text)}
+input::placeholder,textarea::placeholder{color:var(--muted)}
+.cbi-dropdown>ul>li[placeholder],.cbi-dropdown>.more{color:var(--muted);text-shadow:none}
+.cbi-dropdown[open]>ul.dropdown{background:var(--panel);border:1px solid var(--field-edge);border-radius:12px;box-shadow:0 10px 26px #0009}
+.cbi-dropdown[open]>ul.dropdown>li{border-color:var(--edge)}
+.cbi-dropdown[open]>ul.dropdown>li[selected],.cbi-dropdown[open]>ul.dropdown>li.focus,.cbi-dropdown[open]>ul.dropdown>li:hover{background:var(--cell)}
+.btn,.cbi-button,.item::after{color:var(--text);background-color:var(--cell);border:1px solid var(--field-edge);border-radius:12px;text-transform:none}
+.cbi-page-actions .cbi-button-apply,.cbi-button-apply,.cbi-button-action,.cbi-button-edit,.node-main-login .cbi-button{color:var(--ink);background:var(--brass-metal);font-weight:600}
+.cbi-progressbar{background:var(--field);border-color:var(--edge);border-radius:8px;overflow:hidden}
+.cbi-progressbar::after{color:var(--text);text-shadow:0 1px 2px #000}
+code,pre,.cbi-input-textarea,#syslog{color:var(--text);background:#120b07cc;border-radius:12px}
+abbr{color:var(--aqua)}
+/* LuCI writes these colours for a white page. */
+var{color:var(--aqua)!important;font-style:normal}
+em[style*="green"]{color:#8fdca0!important;font-style:normal}
+em[style*="red"]{color:var(--error-color)!important;font-style:normal}
+
+/* badges, dialogs, menus drawn by scripts */
+.ifacebadge,.zonebadge,.ifacebox,.network-status-table .ifacebox-body{color:var(--text);background:var(--cell);border-color:var(--edge);border-radius:10px}
+.zonebadge[style],.ifacebox-head[style]{color:var(--ink)}
+.ifacebox{overflow:hidden}
+.ifacebox-head{color:var(--text);background:#66523f}
+.modal,#modal_overlay>.modal{color:var(--text);background:var(--glass),var(--panel);border:1px solid var(--edge);border-radius:22px!important;box-shadow:var(--rim);padding:1.5rem}
+#modal_overlay{background:#0d0704cc}
+.uci-change-list ins,.uci-change-legend-label ins{color:var(--text);background:#25603a;border-color:#46976a}
+.uci-change-list del,.uci-change-legend-label del{color:var(--text);background:#84311f;border-color:#cf6049}
+.cbi-tooltip{color:var(--text);background:var(--cell);border-color:var(--field-edge);border-radius:10px}
+.label{color:var(--text);border-radius:8px}
+
+:is(a,button,input,select,textarea,.cbi-dropdown):focus-visible{outline:2px solid var(--aqua);outline-offset:2px}
+
+@media (max-width:1152px){header .facts div:nth-child(-n+2){display:none}header>.fill>.container{gap:1rem}
+	/* The menu script sets the width to 0. Slide instead, so that the browser need not lay out every frame. */
+	.main-left{background:#1f140df7;width:15rem!important;transition:transform .18s ease-out,visibility .18s}
+	.main-left[style*="width: 0"]{transform:translateX(-100%)}}
+.darkMask{transition-duration:.18s}
+.btn,.cbi-button,.item::after{transition:background-color .12s,border-color .12s,opacity .12s}
+/* From one page to the next without a flash, where the browser can. */
+@view-transition{navigation:auto}
+::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation-duration:.12s}
+@media (prefers-reduced-motion:reduce){@view-transition{navigation:none}.main-left,.darkMask{transition:none!important}}
+@media (max-width:600px){#maincontent>.container .rp{margin:0 -.5rem}header .facts{display:none}header>.fill>.container{padding:0 .8rem;gap:.5rem}header>.fill>.container>.brand{font-size:1.05rem;min-width:0;overflow:hidden}header>.fill>.container>.brand::before{flex:none;width:1.9rem;height:1.9rem}}
+/* Solid panels for those who ask the system for less transparency. */
+@media (prefers-reduced-transparency:reduce){body{background:var(--wood)!important}.main-left{background:var(--deep)}:root{--glass:linear-gradient(var(--panel),var(--panel))}}

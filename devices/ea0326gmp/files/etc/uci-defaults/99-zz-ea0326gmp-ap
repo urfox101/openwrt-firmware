@@ -1,0 +1,68 @@
+#!/bin/sh
+# The two firmware variants use different drivers: mt_wifi calls the 5 GHz
+# interface rax0, mt76 calls it phy1-ap0. Kept settings may come from the other.
+if ls /lib/modules/*/mt_wifi.ko >/dev/null 2>&1; then
+	other='phy1-ap0' mine='rax0' foreign='mac80211'
+else
+	other='rax0' mine='phy1-ap0' foreign='mtwifi'
+fi
+if [ "$(uci -q get system.led_wlan.dev)" = "$other" ]; then
+	uci set system.led_wlan.dev="$mine"
+	uci commit system
+fi
+if [ "$(uci -q get wireless.@wifi-device[0].type)" = "$foreign" ]; then
+	mv /etc/config/wireless "/etc/config-wireless.$foreign"
+	wifi config
+fi
+
+# Somebody has chosen a mode: 192.168.1.1 is then no untouched default.
+case "$(uci -q get routermode.main.mode)" in
+router|ap) exit 0 ;;
+esac
+
+# Boot as a plain wired AP. Only touches an untouched default LAN, so a
+# restored or kept configuration is left alone.
+[ "$(uci -q get network.lan.proto)" = "static" ] || exit 0
+case "$(uci -q get network.lan.ipaddr)" in
+192.168.1.1|192.168.1.1/24) ;;
+*) exit 0 ;;
+esac
+
+uci -q batch <<-EOF
+	set network.lan.proto='dhcp'
+	delete network.lan.ipaddr
+	delete network.lan.netmask
+	delete network.lan.ip6assign
+	delete network.wan
+	delete network.wan6
+	set dhcp.lan.ignore='1'
+	set dhcp.lan.dhcpv6='disabled'
+	set dhcp.lan.ra='disabled'
+	set system.@system[0].hostname='EA0326GMP-AP'
+	set system.@system[0].timezone='CST-8'
+	set system.@system[0].zonename='Asia/Taipei'
+	commit dhcp
+	commit system
+EOF
+# Put eth1 into br-lan so all four jacks act as LAN ports in default wired AP mode.
+i=0
+while uci -q get "network.@device[$i]" >/dev/null 2>&1; do
+	if [ "$(uci -q get "network.@device[$i].name")" = "br-lan" ]; then
+		case " $(uci -q get "network.@device[$i].ports") " in
+		*" eth1 "*) ;;
+		*) uci add_list "network.@device[$i].ports=eth1" ;;
+		esac
+		break
+	fi
+	i=$((i + 1))
+done
+uci commit network
+# New or reset: greet with the setup guide, see ap-management.
+if [ -x /usr/sbin/ap-management ] && [ -f /etc/config/routermode ]; then
+	uci -q set routermode.main.setup='pending'
+	uci commit routermode
+	# Normally there already; does nothing in that case.
+	wifi config
+	/usr/sbin/router-mode new
+fi
+exit 0

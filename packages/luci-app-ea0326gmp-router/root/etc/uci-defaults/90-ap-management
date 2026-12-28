@@ -1,0 +1,9 @@
+#!/bin/sh
+# Older installations carried their own copy of these files through each upgrade.
+CONF=/etc/sysupgrade.conf
+grep -q 'ap-management' "$CONF" 2>/dev/null || exit 0
+sed -i '/ap-management$/d' "$CONF"
+for file in /usr/sbin/ap-management /etc/init.d/ap-management /etc/udhcpc.user.d/90-ap-management; do
+	[ -f "/rom$file" ] && cp -p "/rom$file" "$file"
+done
+exit 0

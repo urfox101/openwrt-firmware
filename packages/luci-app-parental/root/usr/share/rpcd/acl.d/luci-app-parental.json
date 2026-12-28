@@ -1,0 +1,23 @@
+{
+	"luci-app-parental": {
+		"description": "Parental controls",
+		"read": {
+			"file": { "/usr/share/netguard/apps.json": [ "read" ] },
+			"ubus": {
+				"file": [ "read" ],
+				"luci-rpc": [ "getHostHints" ],
+				"netguard": [ "status" ],
+				"network.interface": [ "dump" ],
+				"uci": [ "changes", "get" ]
+			},
+			"uci": [ "netguard", "routermode" ]
+		},
+		"write": {
+			"ubus": {
+				"netguard": [ "pause", "free" ],
+				"uci": [ "add", "apply", "confirm", "delete", "set" ]
+			},
+			"uci": [ "netguard" ]
+		}
+	}
+}

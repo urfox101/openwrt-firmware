@@ -1,0 +1,10 @@
+{
+	"admin/routerslate-translations/*": {
+		"action": {
+			"type": "function",
+			"module": "luci.controller.routerslate",
+			"function": "action_translations"
+		},
+		"auth": {}
+	}
+}

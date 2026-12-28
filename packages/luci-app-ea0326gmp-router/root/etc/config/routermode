@@ -1,0 +1,7 @@
+
+# mode: router or ap. A repeater or an EasyMesh satellite is an "ap" as well.
+# Empty: worked out from the network settings at the first start.
+config routermode 'main'
+	option mode ''
+	option auto_wan '1'
+	option doh '0'

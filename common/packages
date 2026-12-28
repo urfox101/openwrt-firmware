@@ -1,0 +1,14 @@
+# Our packages above the line, those of OpenWrt below.
+luci-app-routerpanel luci-app-routerpanel-home luci-app-routerpanel-switch
+luci-app-parental luci-app-routervpn luci-theme-routerslate luci-theme-routerdawn
+--
+luci luci-theme-bootstrap luci-theme-material
+luci-i18n-base-zh-tw luci-i18n-firewall-zh-tw luci-i18n-package-manager-zh-tw
+wpad-openssl -wpad-basic-mbedtls usteer luci-app-usteer
+dnsmasq-full -dnsmasq firewall4 nftables-json ip-bridge
+ucode-mod-fs ucode-mod-uci ucode-mod-ubus ucode-mod-uloop ucode-mod-rtnl
+rpcd-mod-ucode rpcd-mod-iwinfo rpcd-mod-luci rpcd-mod-file
+kmod-wireguard wireguard-tools luci-proto-wireguard kmod-tun kmod-nft-bridge
+ddns-scripts ddns-scripts-services luci-app-ddns luci-i18n-ddns-zh-tw
+miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-tw
+coreutils-timeout curl

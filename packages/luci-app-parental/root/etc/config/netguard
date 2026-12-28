@@ -1,0 +1,23 @@
+
+# Only used on a router. Persons and quiet times are added by the web page:
+#	config person 'person_1'
+#		option name 'Ming'
+#		list mac 'aa:bb:cc:dd:ee:ff'
+#		option limit_weekday '120'	minutes, empty: no limit
+#		option limit_weekend '240'
+#		option filter 'family'		none, family
+#		list app 'tiktok'		ids from /usr/share/netguard/apps.json
+#		list site 'example.com'
+#	config quiet 'quiet_1'
+#		option person 'person_1'
+#		list day '0'			0 is Sunday; the day on which it begins
+#		option from '21:30'
+#		option to '07:00'		'00:00' to '00:00' is the whole day
+config netguard 'main'
+	option approve '0'
+	option min_packets '150'
+
+config vpnclient 'vpnclient'
+	option enabled '0'
+	option scope 'some'
+	option killswitch '1'

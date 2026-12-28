@@ -1,0 +1,317 @@
+#!/usr/bin/ucode
+/*
+ * netguard: online time per person, new devices, filters, scans, VPN steering.
+ *
+ *   netguard run         the service
+ *   netguard dns <dir>   write one dnsmasq configuration per filtered person
+ *   netguard vpn         load or remove the rules of the VPN devices
+ *   netguard clear       remove the rules; those of the VPN stay while it must not leak
+ *
+ * Copyright (C) 2026 stevenke1981
+ * SPDX-License-Identifier: Apache-2.0
+ */
+'use strict';
+
+import { readfile, writefile, popen, mkdir, rename, access } from 'fs';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import * as uloop from 'uloop';
+import * as rules from 'netguard.logic';
+
+const STATE = '/etc/netguard/state.json';
+const LOADED = '/var/run/netguard.nft';
+const LOADED_VPN = '/var/run/netguard-vpn.nft';
+const ERRORS = '/var/run/netguard.err';
+const HNAT = '/sys/kernel/debug/hnat/hook_toggle';
+const CONNTRACK = '/proc/net/nf_conntrack';
+
+const log = s => system([ 'logger', '-t', 'netguard', s ]);
+const uci = cursor();
+
+function load_config() {
+	uci.unload();
+	let apps = [];
+	try { apps = json(readfile('/usr/share/netguard/apps.json')); } catch (e) { }
+	return rules.config(uci, apps);
+}
+
+const lan_device = () => uci.get('network', 'lan', 'device') ?? 'br-lan';
+
+function parse_subnet(raw, mask) {
+	if (!raw) return null;
+	const parts = split(`${raw}`, '/'), addr = parts[0];
+	if (!rules.is_ip4(addr)) return null;
+	let bits = length(parts) == 2 ? int(parts[1], 10) : 0;
+	if (length(parts) == 1 && rules.is_ip4(mask)) {
+		let m = 0;
+		for (let x in split(mask, '.')) m = (m << 8) | int(x, 10);
+		while (bits < 32 && ((m >> (31 - bits)) & 1)) bits++;
+	}
+	if (bits < 8 || bits > 30) return null;
+	let a = 0;
+	for (let x in split(addr, '.')) a = (a << 8) | int(x, 10);
+	const net = a & ((0xffffffff << (32 - bits)) & 0xffffffff);
+	return `${(net >> 24) & 255}.${(net >> 16) & 255}.${(net >> 8) & 255}.${net & 255}/${bits}`;
+}
+
+function lan_subnet() {
+	const ip = uci.get('network', 'lan', 'ipaddr'), mask = uci.get('network', 'lan', 'netmask') ?? '255.255.255.0';
+	return parse_subnet(type(ip) == 'array' ? ip[0] : ip, mask);
+}
+
+function wgserver_subnet() {
+	if (uci.get('network', 'wgserver', 'proto') != 'wireguard' || uci.get('network', 'wgserver', 'disabled') == '1')
+		return null;
+	const addrs = uci.get('network', 'wgserver', 'addresses');
+	for (let a in (type(addrs) == 'array' ? addrs : addrs ? [ addrs ] : [])) {
+		const net = parse_subnet(a, null);
+		if (net) return net;
+	}
+	return null;
+}
+
+function nft(text) {
+	const p = popen(`nft -f - 2>${ERRORS}`, 'w');
+	if (!p)
+		return false;
+	p.write(text);
+	if (p.close() === 0)
+		return true;
+	log(`nft: ${trim(substr(readfile(ERRORS) ?? '', 0, 400))}`);
+	return false;
+}
+
+/* What the hardware or an open connection has already settled would never meet the new rules. */
+function flush_flows(connections) {
+	if (access(HNAT) && trim(readfile(HNAT) ?? '') == '1') {
+		writefile(HNAT, '0');
+		writefile(HNAT, '1');
+	}
+	if (connections)
+		writefile(CONNTRACK, 'f\n');
+}
+
+function table_there(name) {
+	return system([ 'sh', '-c', `nft list table inet ${name} >/dev/null 2>&1` ]) == 0;
+}
+
+/* stopping: the service ends, so the rules stay only if they have to stop leaks */
+function load_vpn(cfg, stopping) {
+	const router = !access('/etc/config/routermode') || uci.get('routermode', 'main', 'mode') == 'router';
+	const text = router && (!stopping || cfg.vpn.killswitch) ? rules.nft_vpn(cfg, { lan: lan_device(), lan_net: lan_subnet(), wg_net: wgserver_subnet() }) : '';
+	const old = readfile(LOADED_VPN) ?? '';
+	if (text == old && (!text || table_there('netguard_vpn')))
+		return true;
+	if (!nft(`table inet netguard_vpn { }\ndelete table inet netguard_vpn\n${text}`))
+		return false;
+	writefile(LOADED_VPN, text);
+	flush_flows(true);
+	return true;
+}
+
+if (ARGV[0] == 'dns') {
+	const cfg = load_config(), env = { lan: lan_device(), domain: uci.get_first('dhcp', 'dnsmasq', 'domain') ?? 'lan' };
+	for (let p in cfg.persons)
+		if (p.filtered) {
+			const file = `${ARGV[1]}/${p.id}.conf`;
+			writefile(file, rules.dnsmasq(p, env));
+			print(file, '\n');
+		}
+	exit(0);
+}
+if (ARGV[0] == 'vpn')
+	exit(load_vpn(load_config(), false) ? 0 : 1);
+if (ARGV[0] == 'clear') {
+	load_vpn(load_config(), true);
+	nft('table inet netguard { }\ndelete table inet netguard\n');
+	system([ 'rm', '-f', LOADED ]);
+	exit(0);
+}
+if (ARGV[0] != 'run') {
+	warn('usage: netguard run|vpn|dns <dir>|clear\n');
+	exit(1);
+}
+
+const cfg = load_config();
+const ubus = connect();
+const total = { smtp: 0, smb: 0, banned: 0 };
+let state = { day: '', persons: {} }, dirty = false, saved_at = 0, cut_now = null, working = false;
+
+uloop.init();
+
+const today = t => sprintf('%04d-%02d-%02d', t.year, t.mon, t.mday);
+
+function save(force) {
+	/* The minutes of today have to survive a reboot, but not every one needs a flash write. */
+	if (!dirty || !(force || time() - saved_at >= 600))
+		return;
+	mkdir('/etc/netguard', 0700);
+	if (writefile(`${STATE}.new`, sprintf('%J\n', state)) && rename(`${STATE}.new`, STATE)) {
+		dirty = false;
+		saved_at = time();
+	}
+}
+
+function user(id) {
+	return state.persons[id] ??= { used: 0, pause: 0, free: 0 };
+}
+
+function roll_over(t) {
+	if (state.day == today(t))
+		return;
+	state.day = today(t);
+	for (let id, u in state.persons)
+		u.used = 0;
+	dirty = true;
+}
+
+function judge() {
+	const now = time(), t = localtime(now), r = {};
+	roll_over(t);
+	for (let p in cfg.persons)
+		r[p.id] = rules.decide(p, user(p.id), now, t);
+	return r;
+}
+
+function offline(verdicts) {
+	const list = [];
+	for (let p in cfg.persons)
+		if (!verdicts[p.id].online)
+			push(list, ...p.macs);
+	return sort(list);
+}
+
+function enforce() {
+	const list = offline(judge()), key = join(', ', list);
+	if (key === cut_now)
+		return;
+	if (nft(`flush set inet netguard cut\n${key ? `add element inet netguard cut { ${key} }\n` : ''}`))
+		cut_now = key;
+}
+
+function wan_devices() {
+	const found = {};
+	for (let name in [ 'wan', 'wan6' ]) {
+		const s = ubus.call(`network.interface.${name}`, 'status');
+		if (s?.l3_device)
+			found[s.l3_device] = true;
+	}
+	if (!length(found) && uci.get('network', 'wan', 'device'))
+		found[uci.get('network', 'wan', 'device')] = true;
+	return sort(keys(found));
+}
+
+function load_rules() {
+	const env = { lan: lan_device(), wan: wan_devices(), cut: [] };
+	const text = rules.nft(cfg, env), old = readfile(LOADED) ?? '';
+	const tunnel = load_vpn(cfg, false);
+	if (text == old && table_there('netguard')) {
+		cut_now = null;
+		working = tunnel;
+		return enforce();
+	}
+	env.cut = offline(judge());
+	/* One transaction: there is no moment without rules. */
+	working = nft(`table inet netguard { }\ndelete table inet netguard\n${rules.nft(cfg, env)}`) && tunnel;
+	if (!working)
+		return;
+	cut_now = join(', ', env.cut);
+	writefile(LOADED, text);
+	flush_flows(false);
+	log(`rules loaded: ${length(cfg.persons)} persons, wan ${join(' ', env.wan) || 'none'}`);
+}
+
+function counters() {
+	const p = popen('nft -j reset counters table inet netguard 2>/dev/null', 'r'), r = {};
+	if (!p)
+		return r;
+	try {
+		for (let x in json(p.read('all')).nftables)
+			if (x.counter)
+				r[x.counter.name] = x.counter.packets;
+	} catch (e) { }
+	p.close();
+	return r;
+}
+
+function count() {
+	const c = counters(), verdicts = judge();
+	for (let name in keys(total))
+		total[name] += c[name] ?? 0;
+	for (let p in cfg.persons)
+		if (verdicts[p.id].online && (c[`p${p.n}`] ?? 0) >= cfg.min_packets) {
+			user(p.id).used++;
+			dirty = true;
+		}
+}
+
+function status() {
+	const now = time(), t = localtime(now), verdicts = judge(), persons = {};
+	for (let p in cfg.persons) {
+		const u = user(p.id), v = verdicts[p.id];
+		persons[p.id] = { ...v, used: u.used, limit: rules.limit_of(p, t), until: v.until ?? (v.reason in [ 'ok', 'quiet' ] ? rules.next_change(p, now) : null) };
+	}
+	/* Software offloading takes connections past the rules, so limits would not end them. */
+	const soft = uci.get_first('firewall', 'defaults', 'flow_offloading') == '1' || uci.get('turboacc', 'config', 'fastpath') in [ 'flow_offloading', 'fast_classifier', 'shortcut_fe_cm' ];
+	return { now, persons, working, bypass: soft, blocked: total, wan: wan_devices() };
+}
+
+/* seconds: how long, -1 without end, 0 back to the normal rules */
+function change(id, field, seconds) {
+	if (!length(filter(cfg.persons, p => p.id == id)) || type(seconds) != 'int' || seconds < -1 || seconds > 86400)
+		return ubus.STATUS_INVALID_ARGUMENT ?? 2;
+	const u = user(id), now = time();
+	if (field == 'pause')
+		u.pause = seconds > 0 ? now + seconds : seconds;
+	else {
+		u.free = seconds > 0 ? max(now, u.free) + seconds : 0;
+		if (seconds > 0)
+			u.pause = 0;
+	}
+	dirty = true;
+	save(true);
+	enforce();
+	return status();
+}
+
+try {
+	const s = json(readfile(STATE));
+	if (type(s?.persons) == 'object') {
+		state.day = `${s.day}`;
+		/* A new person may get the number of a removed one, but not its minutes. */
+		dirty = length(filter(keys(s.persons), id => !length(filter(cfg.persons, p => p.id == id)))) > 0;
+		for (let p in cfg.persons) {
+			const u = s.persons[p.id];
+			if (type(u) == 'object')
+				state.persons[p.id] = { used: int(u.used) || 0, pause: int(u.pause) || 0, free: int(u.free) || 0 };
+		}
+	}
+} catch (e) { }
+
+save(true);
+load_rules();
+
+/* The web server adds ubus_rpc_session to every call; an undeclared argument is refused. */
+const published = ubus.publish('netguard', {
+	status: { args: { ubus_rpc_session: '' }, call: req => status() },
+	refresh: { args: { ubus_rpc_session: '' }, call: req => { uci.unload(); load_rules(); return {}; } },
+	pause: { args: { person: '', seconds: 0, ubus_rpc_session: '' }, call: req => change(req.args.person, 'pause', req.args.seconds) },
+	free: { args: { person: '', seconds: 0, ubus_rpc_session: '' }, call: req => change(req.args.person, 'free', req.args.seconds) }
+});
+if (!published)
+	log('cannot register on ubus');
+
+const next_minute = () => (60 - time() % 60) * 1000 + 200;
+let timer;
+timer = uloop.timer(next_minute(), () => {
+	count();
+	enforce();
+	save(false);
+	timer.set(next_minute());
+});
+
+for (let s in [ 'SIGTERM', 'SIGINT' ])
+	uloop.signal(s, () => { save(true); uloop.end(); });
+
+uloop.run();
+save(true);

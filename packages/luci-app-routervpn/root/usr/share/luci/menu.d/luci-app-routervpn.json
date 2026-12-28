@@ -1,0 +1,15 @@
+{
+	"admin/panel-vpn": {
+		"title": "VPN",
+		"order": 3,
+		"action": { "type": "view", "path": "routerpanel/tailscale" },
+		"depends": { "acl": [ "luci-app-routervpn" ] }
+	},
+	"admin/panel-vpn/wireguard": {
+		"action": { "type": "view", "path": "routerpanel/wireguard" },
+		"depends": {
+			"acl": [ "luci-app-routervpn" ],
+			"fs": { "/lib/netifd/proto/wireguard.sh": "file" }
+		}
+	}
+}

@@ -1,0 +1,108 @@
+#!/usr/bin/ucode
+/* Keeps the VLANs of the br-lan ports as configured, also when ports come and go. */
+'use strict';
+import * as fs from 'fs';
+import * as rtnl from 'rtnl';
+import * as ubus from 'ubus';
+import * as uloop from 'uloop';
+import { cursor } from 'uci';
+import { BRIDGE, active, wanted, commands, missing, jumbo, frame_limit } from 'portvlan';
+
+const GMACCR = '30e0', SAVED = '/var/run/portvland.frames';
+/* Read by meshd: the ports that are not in the home network. */
+const SEPARATE = '/var/run/portvland.separate';
+
+let conn, timer, failures = 0;
+
+function wifi() {
+	const out = {};
+	conn ??= ubus.connect();
+	const status = conn?.call('network.wireless', 'status');
+	if (!status)
+		conn = null;
+	for (let name, radio in status)
+		for (let i in radio.interfaces)
+			if (i.ifname)
+				out[i.ifname] = type(i.config?.network) == 'array' ? i.config.network : split(i.config?.network ?? '', ' ');
+	return out;
+}
+
+function set_frames(on) {
+	const saved = fs.readfile(SAVED);
+	if (!on && saved == null)
+		return;
+	const p = fs.popen(`switch reg r ${GMACCR} 2>/dev/null`);
+	const m = match(p?.read('all') ?? '', /value=([0-9a-f]+)/);
+	p?.close();
+	if (!m)
+		return;
+	const todo = frame_limit(on, hex(m[1]), saved == null ? null : int(saved));
+	if (todo.save != null)
+		fs.writefile(SAVED, `${todo.save}`);
+	if (todo.write != null)
+		system(`switch reg w ${GMACCR} ${sprintf('%x', todo.write)} >/dev/null 2>&1`);
+	if (todo.save == null)
+		fs.unlink(SAVED);
+}
+
+function set_separate(ports) {
+	const text = join('', map(sort(ports), p => p + '\n'));
+	if (text == (fs.readfile(SEPARATE) ?? ''))
+		return;
+	if (text == '')
+		fs.unlink(SEPARATE);
+	else if (fs.writefile(SEPARATE + '.new', text))
+		fs.rename(SEPARATE + '.new', SEPARATE);
+}
+
+function sync() {
+	const uci = cursor();
+	set_frames(jumbo(uci));
+	if (!active(uci)) {
+		set_separate([]);
+		return;
+	}
+	const members = fs.lsdir(`/sys/class/net/${BRIDGE}/brif`);
+	const radios = wifi(), w = wanted(uci, radios);
+	set_separate(keys(w.untagged));
+	for (let i in missing(w, radios, members ?? []))
+		if (members && fs.access(`/sys/class/net/${i}`) && !fs.access(`/sys/class/net/${i}/master`)
+			&& system([ 'ip', 'link', 'set', 'dev', i, 'master', BRIDGE ]) == 0)
+			push(members, i);
+	const p = fs.popen('bridge -j vlan show 2>/dev/null');
+	const text = p?.read('all');
+	p?.close();
+	let shown;
+	try { shown = json(text); } catch (e) { return; }
+	if (!members || type(shown) != 'array')
+		return;
+	const todo = commands(w, shown, members);
+	let failed = 0;
+	for (let c in todo)
+		if (system(join(' ', c) + ' 2>/dev/null') != 0)
+			failed++;
+	/* While the bridge is being set up some fail, the next attempt follows at once. */
+	failures = failed ? failures + 1 : 0;
+	if (failures == 3)
+		warn(`portvland: ${failed} of ${length(todo)} VLAN changes failed\n`);
+}
+
+/* Once, after everything has been switched off. */
+if (ARGV[0] == 'off') {
+	set_frames(false);
+	set_separate([]);
+	exit(0);
+}
+
+uloop.init();
+timer = uloop.timer(0, () => { sync(); timer.set(30000); });
+/* A port that is new in the bridge starts in the home network, so be quick. */
+const events = rtnl.listener(m => {
+	/* Of the bridge only, Wi-Fi drivers send events of their own all the time. */
+	if (m?.msg?.family == 7 && timer.remaining() > 100)
+		timer.set(100);
+	/* A Wi-Fi interface that nobody has put into a bridge. */
+	else if (m?.msg?.family == 0 && m.msg.master == null && match(m.msg.dev ?? '', /^(rax?[0-9]|phy)/) && timer.remaining() > 500)
+		timer.set(500);
+}, [ rtnl.const.RTM_NEWLINK ]);
+uloop.run();

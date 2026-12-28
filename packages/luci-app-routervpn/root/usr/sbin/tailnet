@@ -1,0 +1,124 @@
+#!/usr/bin/env ucode
+/*
+ * tailnet up <lan> <exit>	install Tailscale if it is missing, open the firewall and connect
+ * tailnet down | logout
+ *
+ * Runs in the background, the page follows it in /var/run/tailnet.json.
+ *
+ * Copyright (C) 2026 stevenke1981
+ * SPDX-License-Identifier: Apache-2.0
+ */
+'use strict';
+
+import { access, popen, statvfs, writefile } from 'fs';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import * as core from 'tailnet.core';
+
+const REPORT = '/var/run/tailnet.json', BIN = '/usr/sbin/tailscale';
+/* 27 MB unpacked, and something has to be left for settings. */
+const SPACE = 40 * 1024 * 1024;
+const uci = cursor(), ubus = connect();
+
+const report = (step, error) => writefile(REPORT, sprintf('%J', { step, error }));
+const log = s => system([ 'logger', '-t', 'tailnet', s ]);
+
+function fail(why, detail) {
+	log(`${why}: ${detail ?? ''}`);
+	report(null, why);
+	exit(1);
+}
+
+/* Fixed words and numbers only, nothing from outside ends up here. */
+function output(command) {
+	const p = popen(`${command} 2>/dev/null`, 'r');
+	const text = p?.read('all') ?? '';
+	p?.close();
+	try { return json(text); } catch (e) { return null; }
+}
+
+const status = () => output(`timeout 5 ${BIN} status --json`);
+
+function wait_for(test, seconds) {
+	for (let i = 0; i < seconds * 2; i++) {
+		const s = status();
+		if (test(s))
+			return s;
+		sleep(500);
+	}
+	return null;
+}
+
+function set_firewall(sections) {
+	for (let name, options in sections) {
+		uci.delete('firewall', name);
+		if (!options)
+			continue;
+		uci.set('firewall', name, options['.type']);
+		for (let k, v in options)
+			if (k != '.type')
+				uci.set('firewall', name, k, v);
+	}
+	uci.commit('firewall');
+	system([ '/etc/init.d/firewall', 'reload' ]);
+}
+
+function stop_service() {
+	system([ '/etc/init.d/tailscale', 'disable' ]);
+	system([ '/etc/init.d/tailscale', 'stop' ]);
+	set_firewall({ tailnet: null, tailnet_lan: null, tailnet_wan: null });
+}
+
+switch (ARGV[0]) {
+case 'up':
+	const lan = ARGV[1] == '1', exit_node = ARGV[2] == '1';
+	if (!access(BIN)) {
+		report('install');
+		const disk = statvfs('/overlay');
+		if (disk && disk.bavail * disk.bsize < SPACE)
+			fail('space');
+		if (system('apk add --update-cache tailscale >/tmp/tailnet.log 2>&1') != 0 || !access(BIN))
+			fail('install', 'see /tmp/tailnet.log');
+	}
+	report('connect');
+	const own = ubus.call('network.interface.lan', 'status')?.['ipv4-address']?.[0];
+	const router = access('/etc/config/routermode') ? uci.get('routermode', 'main', 'mode') == 'router' : !!uci.get('network', 'wan', 'proto');
+	const flags = core.flags(core.network_of(own?.address, own?.mask), lan, exit_node);
+	system([ '/etc/init.d/tailscale', 'enable' ]);
+	system([ '/etc/init.d/tailscale', 'start' ]);
+	const now = wait_for(s => s && s.BackendState != 'NoState' && s.BackendState != 'Starting', 20);
+	if (!now)
+		fail('service');
+	set_firewall(core.firewall(lan, exit_node, router));
+	if (now.BackendState in [ 'Running', 'Stopped' ]) {
+		/* "set" leaves everything alone that was changed on the command line. */
+		if (system([ BIN, 'set', ...flags ]) != 0 || system([ BIN, 'up', '--timeout=20s' ]) != 0)
+			fail('connect');
+	} else {
+		/* Before the login "set" is forgotten again, only "up" keeps it. It ends with an error, as nobody has logged in yet. */
+		system([ BIN, 'up', '--reset', '--timeout=10s', ...flags ]);
+		if (!wait_for(s => s?.AuthURL || s?.BackendState == 'Running', 15))
+			fail('login');
+	}
+	report(null);
+	break;
+
+case 'down':
+	stop_service();
+	report(null);
+	break;
+
+case 'logout':
+	system([ '/etc/init.d/tailscale', 'start' ]);
+	wait_for(s => s && s.BackendState != 'NoState', 10);
+	const gone = system([ 'timeout', '20', BIN, 'logout' ]) == 0;
+	stop_service();
+	if (!gone)
+		fail('logout');
+	report(null);
+	break;
+
+default:
+	warn('Usage: tailnet up <lan 0|1> <exit 0|1> | down | logout\n');
+	exit(1);
+}

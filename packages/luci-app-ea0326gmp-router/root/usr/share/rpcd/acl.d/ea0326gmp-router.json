@@ -1,0 +1,90 @@
+{
+	"ea0326gmp-router": {
+		"description": "Operating modes and router functions",
+		"read": {
+			"file": {
+				"/usr/sbin/wan-detect probe": [
+					"exec"
+				],
+				"/usr/sbin/wan-detect status": [
+					"exec"
+				],
+				"/usr/share/netguard/apps.json": [
+					"read"
+				]
+			},
+			"ubus": {
+				"file": [
+					"exec",
+					"read"
+				],
+				"luci-rpc": [
+					"getHostHints"
+				],
+				"luci.adblock-fast": [
+					"getInitStatus"
+				],
+				"luci.routermode": [
+					"getStatus"
+				],
+				"luci.wireguard": [
+					"getWgInstances"
+				],
+				"netguard": [
+					"status"
+				],
+				"uci": [
+					"changes",
+					"get"
+				]
+			},
+			"uci": [
+				"adblock-fast",
+				"banip",
+				"ddns",
+				"dhcp",
+				"firewall",
+				"https-dns-proxy",
+				"netguard",
+				"network",
+				"routermode",
+				"upnpd"
+			]
+		},
+		"write": {
+			"ubus": {
+				"luci.routermode": [
+					"setMode",
+					"finishSetup",
+					"skipSetup",
+					"services"
+				],
+				"luci.wireguard": [
+					"generateKeyPair",
+					"generatePsk"
+				],
+				"netguard": [
+					"pause",
+					"free"
+				],
+				"uci": [
+					"add",
+					"apply",
+					"confirm",
+					"delete",
+					"set"
+				]
+			},
+			"uci": [
+				"adblock-fast",
+				"banip",
+				"firewall",
+				"https-dns-proxy",
+				"netguard",
+				"network",
+				"routermode",
+				"upnpd"
+			]
+		}
+	}
+}

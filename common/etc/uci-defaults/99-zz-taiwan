@@ -1,0 +1,36 @@
+#!/bin/sh
+# Taiwan instead of the defaults. Whatever somebody chose stays.
+case "$(uci -q get system.@system[0].zonename)" in
+''|UTC)
+	uci -q batch <<-EOF
+		set system.@system[0].timezone='CST-8'
+		set system.@system[0].zonename='Asia/Taipei'
+	EOF
+	;;
+esac
+
+case "$(uci -q get system.ntp.server)" in
+0.openwrt.pool.ntp.org*)
+	uci -q delete system.ntp.server
+	for s in tock.stdtime.gov.tw watch.stdtime.gov.tw time.stdtime.gov.tw time.cloudflare.com; do
+		uci add_list system.ntp.server="$s"
+	done
+	;;
+esac
+
+# The diagnostics page starts with the site of the firmware project, which says little about the line at home.
+for o in dns ping route; do
+	case "$(uci -q get luci.diag.$o)" in
+	''|openwrt.org|immortalwrt.org) uci -q set luci.diag=internal; uci -q set luci.diag.$o=www.google.com ;;
+	esac
+done
+
+# Radios without a country may only use a few channels at low power.
+for r in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'); do
+	[ -n "$(uci -q get "wireless.$r.country")" ] || uci -q set "wireless.$r.country=TW"
+done
+
+uci -q commit wireless
+uci -q commit luci
+uci -q commit system
+exit 0
