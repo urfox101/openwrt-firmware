@@ -306,7 +306,7 @@ endef
 
 # Warnings in the code of MediaTek are no errors; what the kernel names one by one (-Werror=...) still is.
 define Build/Compile
-	+$(MAKE) $(PKG_JOBS) -C "$(LINUX_DIR)" \
+	+$(MAKE) $(PKG_JOBS) -k -C "$(LINUX_DIR)" \
 		$(KERNEL_MAKE_FLAGS) \
 		KCFLAGS="$(call iremap,$(BUILD_DIR),$(notdir $(BUILD_DIR))) $(call qstrip,$(CONFIG_KERNEL_CFLAGS)) -fno-caller-saves -Wno-error" \
 		M="$(PKG_BUILD_DIR)/mt_wifi_ap" \

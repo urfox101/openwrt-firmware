@@ -60,7 +60,7 @@ done
 echo "::group::Tools"; build tools/install || exit 1; touch .tools-ready; echo "::endgroup::"
 echo "::group::Toolchain"; build toolchain/install || exit 1; echo "::endgroup::"
 echo "::group::Kernel modules"; build target/compile || exit 1; echo "::endgroup::"
-grep -H "CONFIG_WERROR" build_dir/target-*/linux-mediatek_filogic/linux-[0-9]*/.config || true
+grep -H "CONFIG_KERNEL_WERROR\|CONFIG_WERROR" .config build_dir/target-*/linux-mediatek_filogic/linux-[0-9]*/.config || true
 # One that fails does not keep the others from showing their errors.
 for d in $dirs; do
 	echo "::group::$d"

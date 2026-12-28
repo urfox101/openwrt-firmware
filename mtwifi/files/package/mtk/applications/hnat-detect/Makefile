@@ -31,7 +31,9 @@ endef
 
 define Package/hnat-detect
   $(call Package/hnat-detect/Default)
-  DEPENDS:=$(UCODE_DEPENDS) +kmod-dummy +ip +firewall4
+  # It also needs ip and firewall4. The image takes them from OpenWrt; as a dependency they would be compiled here,
+  # with all they need themselves, and that takes 20 minutes.
+  DEPENDS:=$(UCODE_DEPENDS) +kmod-dummy
 endef
 
 define Build/Prepare

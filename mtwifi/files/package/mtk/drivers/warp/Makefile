@@ -4,6 +4,8 @@
 # See /LICENSE for more information.
 
 include $(TOPDIR)/rules.mk
+# mt_wifi is compiled against the source of this one, so it has to stay.
+override CONFIG_AUTOREMOVE=
 include $(INCLUDE_DIR)/kernel.mk
 
 PKG_NAME:=warp
