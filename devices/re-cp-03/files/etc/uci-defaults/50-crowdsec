@@ -1,0 +1,7 @@
+#!/bin/sh
+# A reload builds empty tables, but the bouncer keeps running and only sends what
+# is new, so nothing was blocked any more. After a restart it asks for the whole list.
+f=/etc/init.d/crowdsec-firewall-bouncer
+[ -f "$f" ] || exit 0
+grep -q '^reload_service()' "$f" || printf '\nreload_service() {\n\trestart\n}\n' >> "$f"
+exit 0

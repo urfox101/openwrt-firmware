@@ -282,6 +282,10 @@ return view.extend({
 				h('div', { 'class': 'rp-actions' }, h('button', { 'type': 'button', 'class': 'rp-btn', 'click': () => this.edit(null) }, '新增一個人'))),
 			this.form,
 			rp.section('key', '新裝置', '避免陌生人或小孩用新裝置上網。', h('div', { 'class': 'rp-form' }, rp.row('先核准才能上網', rp.toggle('ng-approve', approve, '啟用', ev => this.approve(ev.target.checked)))), this.fresh),
+			rp.section('internet', 'DNS', null, h('div', { 'class': 'rp-form' }, rp.row('強制使用這台的 DNS', rp.toggle('ng-dns', rp.on(uci.get('netguard', 'main', 'force_dns') || '1'), '啟用', ev => {
+				uci.set('netguard', 'main', 'force_dns', ev.target.checked ? '1' : '0');
+				return this.apply();
+			}), '裝置自行指定 8.8.8.8 等 DNS 時，查詢仍會由這台路由器回答，廣告過濾才不會被繞過。客人和 IoT 網路也適用；家裡自己的 DNS 伺服器除外。加密 DNS（DoH、DoT）不受影響。'))),
 			h('p', { 'class': 'rp-hint' }, '客人 Wi-Fi 不受這裡的限制，請不要把它的密碼給要管理的人。'),
 			h('p', { 'class': 'rp-hint' }, '裝置改用手機行動網路，或安裝 VPN App 時，過濾可能會被繞過。常見的 VPN 已經擋掉，但無法保證全部擋住。'));
 	}

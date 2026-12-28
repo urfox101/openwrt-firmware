@@ -57,6 +57,31 @@ const macs = v => sort(uniq(map(filter(list(v), is_mac), lc)));
 const amount = v => v != null && line(`${v}`) && match(`${v}`, /^[0-9]{1,4}$/) ? int(v, 10) : null;
 const yes = v => v in [ '1', 'on', 'true', 'yes', 'enabled' ];
 
+/* The networks at home (firewall zones lan, guest, pvlan) and the name servers in
+ * them. Such a server has to reach the internet itself: sent back to this router,
+ * which asks it in turn, a question would go round in circles. */
+function home_dns(uci) {
+	const devices = {}, servers = {};
+	uci.foreach('firewall', 'zone', z => {
+		if (z.name in [ 'lan', 'guest', 'pvlan' ])
+			for (let n in list(z.network)) {
+				const d = uci.get_all('network', n)?.device;
+				if (d) devices[d] = true;
+			}
+	});
+	const add = ip => { if (is_ip4(ip) && match(ip, /^(10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\./)) servers[ip] = true; };
+	/* 192.168.1.2, 192.168.1.2#5353 or /example.com/192.168.1.2 */
+	uci.foreach('dhcp', 'dnsmasq', s => { for (let x in list(s.server)) add(split(split(x, '/')[-1], '#')[0]); });
+	uci.foreach('dhcp', 'dhcp', s => {
+		for (let x in list(s.dhcp_option)) {
+			const p = split(x, ',');
+			if (p[0] in [ '6', 'option:dns-server' ])
+				map(slice(p, 1), add);
+		}
+	});
+	return { devices: sort(keys(devices)), servers: sort(keys(servers)) };
+}
+
 /* A uci cursor (or anything with get_all and foreach) to a checked configuration. */
 export function config(uci, apps) {
 	const main = uci.get_all('netguard', 'main') ?? {}, vpn = uci.get_all('netguard', 'vpnclient') ?? {};
@@ -113,6 +138,7 @@ export function config(uci, apps) {
 		persons, open: sort(uniq(open)), open_udp: sort(uniq(open_udp)), friends: sort(uniq(friends)),
 		approve: yes(main.approve), known: macs(main.known),
 		scan_ban: yes(main.scan_ban), block_smtp: yes(main.block_smtp), block_smb: yes(main.block_smb),
+		force_dns: yes(main.force_dns ?? '1'), home: home_dns(uci),
 		min_packets: amount(main.min_packets) ?? 150,
 		vpn: {
 			enabled: yes(vpn.enabled), all: vpn.scope == 'all', macs: macs(vpn.mac), killswitch: yes(vpn.killswitch ?? '1'),
@@ -166,7 +192,7 @@ export function next_change(person, now) {
 const quoted = names => join(', ', map(filter(names, n => line(n) && match(n, /^[A-Za-z0-9_.@-]{1,15}$/)), n => `"${n}"`));
 const set_of = (name, kind, items, extra) => `	set ${name} {\n		type ${kind}\n${extra ?? ''}${length(items) ? `		elements = { ${join(', ', items)} }\n` : ''}	}\n`;
 
-/* env: { lan: device, wan: [ devices ], cut: [ MACs that are offline now ] } */
+/* env: { lan: device, wan: [ devices ], cut: [ MACs that are offline now ], dns_macs: [ MACs of the name servers at home ] } */
 export function nft(cfg, env) {
 	const lan = quoted([ env.lan ]), wan = quoted(env.wan), any = length(cfg.persons) > 0;
 	const hex = v => sprintf('0x%08x', v);
@@ -216,6 +242,18 @@ export function nft(cfg, env) {
 
 	if (dns)
 		o += `	chain dns {\n		type nat hook prerouting priority dstnat - 5; policy accept;\n${dns}	}\n`;
+
+	/* Every other question goes to this router as well, whatever server the device wants.
+	 * After the chains of the persons and of the VPN: the first one that redirects wins. */
+	if (cfg.force_dns) {
+		const servers = join(', ', cfg.home.servers), own = join(', ', macs(env.dns_macs));
+		o += `	chain force_dns {\n		type nat hook prerouting priority dstnat - 3; policy accept;\n		iifname != { ${quoted(uniq([ env.lan, ...cfg.home.devices ]))} } accept\n`;
+		if (servers)
+			o += `		ip saddr { ${servers} } accept\n		ip daddr { ${servers} } accept\n`;
+		if (own)
+			o += `		ether saddr { ${own} } accept\n`;
+		o += '		meta l4proto { tcp, udp } th dport 53 counter redirect to :53\n	}\n';
+	}
 	return `${o}}\n`;
 };
 

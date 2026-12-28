@@ -15,6 +15,7 @@
 #		option to '07:00'		'00:00' to '00:00' is the whole day
 config netguard 'main'
 	option approve '0'
+	option force_dns '1'
 	option min_packets '150'
 
 config vpnclient 'vpnclient'

@@ -60,12 +60,12 @@ gzip -9nc "$linux/Image" > "$out/kernel/$profile-kernel.bin"
 cp "$version/.config" "$out/kernel/config"
 cp staging_dir/target-*/kernel.version "$out/kernel/version"
 for p in $modules $programs; do
-	f=$(find bin -name "$p-[0-9]*.apk" -o -name "$p[0-9]*-[0-9]*.apk")
+	f=$(find bin -name "${p}-[0-9]*.apk" -o -name "${p}[0-9]*-[0-9]*.apk")
 	[ -n "$f" ] || { echo "::error::no package $p"; missing=1; }
 done
 [ "$missing" = 0 ] || exit 1
 # Whatever was compiled on the way and exists at OpenWrt too is not needed.
 find bin -name 'kernel-[0-9]*.apk' -exec cp {} "$out/packages/" \;
 find bin -name 'kmod-*.apk' -exec cp {} "$out/packages/" \;
-for p in $programs; do find bin \( -name "$p-[0-9]*.apk" -o -name "$p[0-9]*-[0-9]*.apk" \) -exec cp {} "$out/packages/" \;; done
+for p in $programs; do find bin \( -name "${p}-[0-9]*.apk" -o -name "${p}[0-9]*-[0-9]*.apk" \) -exec cp {} "$out/packages/" \;; done
 ls -la "$out/kernel" "$out/packages"

@@ -201,8 +201,20 @@ function wan_devices() {
 	return sort(keys(found));
 }
 
+/* Over IPv6 a name server at home is only known by its hardware address. */
+let dns_macs = [];
+function find_dns_macs() {
+	const found = {};
+	for (let l in split(readfile('/proc/net/arp') ?? '', '\n')) {
+		const f = split(trim(l), /[ \t]+/);
+		if (f[0] in cfg.home.servers && f[3] != '00:00:00:00:00:00')
+			found[f[3]] = true;
+	}
+	return sort(keys(found));
+}
+
 function load_rules() {
-	const env = { lan: lan_device(), wan: wan_devices(), cut: [] };
+	const env = { lan: lan_device(), wan: wan_devices(), cut: [], dns_macs };
 	const text = rules.nft(cfg, env), old = readfile(LOADED) ?? '';
 	const tunnel = load_vpn(cfg, false);
 	if (text == old && table_there('netguard')) {
@@ -289,6 +301,7 @@ try {
 } catch (e) { }
 
 save(true);
+dns_macs = find_dns_macs();
 load_rules();
 
 /* The web server adds ubus_rpc_session to every call; an undeclared argument is refused. */
@@ -306,6 +319,12 @@ let timer;
 timer = uloop.timer(next_minute(), () => {
 	count();
 	enforce();
+	/* A server that sleeps is no reason to forget it. */
+	const seen = find_dns_macs();
+	if (length(filter(seen, m => !(m in dns_macs)))) {
+		dns_macs = sort(uniq([ ...dns_macs, ...seen ]));
+		load_rules();
+	}
 	save(false);
 	timer.set(next_minute());
 });

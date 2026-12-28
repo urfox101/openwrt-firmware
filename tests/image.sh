@@ -18,6 +18,11 @@ for t in "$here"/packages/*/tests/*_test.uc; do
 	sudo rm -rf "$root/tmp/case" && sudo mkdir "$root/tmp/case"
 	uc "/t/${t#"$here"/}" /tmp/case
 done
+# nft itself has the last word on the rules.
+for x in nft vpn forced plain; do
+	uc -L /t/packages/luci-app-parental/root/usr/share/ucode /t/packages/luci-app-parental/tests/logic_test.uc $x > /tmp/rules.nft
+	sudo nft -c -f /tmp/rules.nft || { echo "rules $x"; exit 1; }
+done
 # Everything written in ucode has to compile with the modules that are in the image.
 for f in "$root"/usr/sbin/*; do
 	head -n1 "$f" 2>/dev/null | tr -d '\0' | grep -q ucode || continue
@@ -55,5 +60,12 @@ for f in "$root"/usr/share/luci/menu.d/*.json "$root"/usr/share/rpcd/acl.d/*.jso
 for s in $services; do
 	find "$root/etc/rc.d" -name "S??$s" | grep -q . || { echo "$s is not enabled"; exit 1; }
 done
+if [ "$device" = re-cp-03 ]; then
+	# Saving its page reloads the bouncer, which would leave the list of blocked addresses empty.
+	test -x "$root/usr/bin/cs-firewall-bouncer"
+	sudo chroot "$root" /qemu /bin/busybox sh /etc/uci-defaults/50-crowdsec
+	sudo chroot "$root" /qemu /bin/busybox sh -n /etc/init.d/crowdsec-firewall-bouncer
+	tail -n 3 "$root/etc/init.d/crowdsec-firewall-bouncer" | grep -q restart
+fi
 for m in $modules; do find "$root/lib/modules" -name "$m.ko" | grep -q . || { echo "no $m"; exit 1; }; done
 ! find "$root/lib/modules" -name "$foreign.ko" | grep -q .

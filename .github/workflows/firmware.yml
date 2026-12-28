@@ -168,7 +168,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential gawk gettext libncurses-dev python3-setuptools rsync unzip wget zstd file qemu-user-static
+          sudo apt-get install -y --no-install-recommends build-essential gawk gettext libncurses-dev python3-setuptools rsync unzip wget zstd file qemu-user-static nftables
 
       - name: ImageBuilder
         run: |

@@ -1,0 +1,9 @@
+#!/bin/sh
+# The NAT engine of the chip does the work, see turboacc. Offloading in software
+# next to it would take connections past the parental controls.
+uci -q batch <<-EOF
+	set firewall.@defaults[0].flow_offloading='0'
+	set firewall.@defaults[0].flow_offloading_hw='0'
+	commit firewall
+EOF
+exit 0

@@ -79,7 +79,22 @@ has('narrow vpn bypass uses lan_net', tunnel_lan, '192.168.10.0/24');
 has('narrow vpn bypass includes wg_net', tunnel_lan, '10.3.28.0/24');
 has('killswitch allows wgserver when active', tunnel_lan, 'oifname != { "br-lan", "wgclient", "wgserver" }');
 has('narrow vpn bypass does not exclude 10.0.0.0/8', tunnel_lan, '10.0.0.0/8', false);
-const plain = g.nft(g.config(fake({}), []), { lan: 'br-lan', wan: [], cut: [] });
+const home = g.config(fake({
+	main: { '.type': 'netguard' },
+	z1: { '.type': 'zone', name: 'lan', network: [ 'lan' ] }, z2: { '.type': 'zone', name: 'wan', network: [ 'wan' ] }, z3: { '.type': 'zone', name: 'pvlan', network: 'vlan20' },
+	lan: { '.type': 'interface', device: 'br-lan' }, wan: { '.type': 'interface', device: 'eth1' }, vlan20: { '.type': 'interface', device: 'br-lan.20' },
+	d: { '.type': 'dnsmasq', server: [ '192.168.80.168', '1.1.1.1', '/corp.example/10.1.2.3#5353', '172.32.0.1', '/x/' ] },
+	pool: { '.type': 'dhcp', dhcp_option: [ '6,192.168.80.1,192.168.80.5', '3,192.168.80.9' ] }
+}), []);
+ok('name servers at home', home.home, { devices: [ 'br-lan', 'br-lan.20' ], servers: [ '10.1.2.3', '192.168.80.1', '192.168.80.168', '192.168.80.5' ] });
+const forced = g.nft(home, { lan: 'br-lan', wan: [], cut: [], dns_macs: [ '00:02:c9:52:ff:94', 'junk' ] });
+has('dns of all networks at home, not of the wan', forced, 'iifname != { "br-lan", "br-lan.20" } accept');
+has('the servers themselves stay out', forced, 'ip saddr { 10.1.2.3, 192.168.80.1, 192.168.80.168, 192.168.80.5 } accept');
+has('over ipv6 too', forced, 'ether saddr { 00:02:c9:52:ff:94 } accept');
+has('everybody else', forced, 'th dport 53 counter redirect to :53');
+ok('server first', index(forced, 'ether saddr { 00:02') < index(forced, 'redirect to :53'), true);
+has('on by default without a server', g.nft(g.config(fake({}), []), { lan: 'br-lan', wan: [] }), 'iifname != { "br-lan" } accept\n		meta l4proto');
+const plain = g.nft(g.config(fake({ main: { '.type': 'netguard', force_dns: '0' } }), []), { lan: 'br-lan', wan: [], cut: [] });
 has('nothing asked, no nat', plain, 'chain dns', false);
 ok('nothing asked, no tunnel', g.nft_vpn(g.config(fake({}), []), { lan: 'br-lan' }), '');
 
@@ -90,6 +105,6 @@ has('bad site left out', conf, 'no good', false);
 has('family', conf, 'server=94.140.14.15\n');
 has('home names', conf, 'server=/lan/127.0.0.1\n');
 
-if (ARGV[0] == 'nft') print(text); else if (ARGV[0] == 'vpn') print(tunnel); else if (ARGV[0] == 'plain') print(plain); else if (ARGV[0] == 'dns') print(conf);
+if (ARGV[0] == 'nft') print(text); else if (ARGV[0] == 'vpn') print(tunnel); else if (ARGV[0] == 'forced') print(forced); else if (ARGV[0] == 'plain') print(plain); else if (ARGV[0] == 'dns') print(conf);
 warn(`${n - bad} of ${n} passed\n`);
 exit(bad ? 1 : 0);

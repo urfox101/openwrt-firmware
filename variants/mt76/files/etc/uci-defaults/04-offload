@@ -1,0 +1,12 @@
+#!/bin/sh
+# No NAT engine of MediaTek here, so offload in software. Somebody's own choice
+# stays; the 0 in settings of the other variant was none. Runs before 05.
+if [ -z "$(uci -q get firewall.@defaults[0].flow_offloading)" ] ||
+	[ "$(uci -q get wireless.@wifi-device[0].type)" = mtwifi ]; then
+	uci -q batch <<-EOF
+		set firewall.@defaults[0].flow_offloading='1'
+		set firewall.@defaults[0].flow_offloading_hw='0'
+		commit firewall
+	EOF
+fi
+exit 0
