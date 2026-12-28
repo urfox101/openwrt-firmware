@@ -107,7 +107,7 @@ jobs:
           path: |
             openwrt/staging_dir/host
             openwrt/build_dir/host
-          key: tools2-${{ env.VERSION }}
+          key: tools3-${{ env.VERSION }}
 
       - name: Restore downloads and ccache
         if: steps.finished.outputs.cache-hit != 'true'
@@ -138,7 +138,7 @@ jobs:
           path: |
             openwrt/staging_dir/host
             openwrt/build_dir/host
-          key: tools2-${{ env.VERSION }}
+          key: tools3-${{ env.VERSION }}
 
       - name: Keep downloads and ccache
         if: always() && steps.state.outputs.tools == 'ready'

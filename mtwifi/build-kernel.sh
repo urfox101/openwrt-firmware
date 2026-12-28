@@ -35,7 +35,10 @@ rm -f .config
 ./scripts/ext-toolchain.sh --toolchain "$toolchain" --overwrite-config --config mediatek/filogic
 {
 	echo "CONFIG_TARGET_mediatek_filogic_DEVICE_$profile=y"
+	# Without this one the next ones are ignored.
+	echo "CONFIG_DEVEL=y"
 	echo "CONFIG_CCACHE=y"
+	echo "CONFIG_CCACHE_DIR=\"${CCACHE_DIR:-}\""
 	# Decides by the content of files and not by their time whether the tools from the cache are current.
 	echo "CONFIG_AUTOREMOVE=y"
 	sed '/^#/d' "$here/config/driver" "$here/config/driver-$device"
@@ -48,6 +51,9 @@ for p in $modules $programs; do
 done
 for o in $(sed '/^#/d' "$here/config/driver" "$here/config/driver-$device"); do
 	grep -qxF "$o" .config || { echo "::error::$o was not taken"; missing=1; }
+done
+for o in CCACHE AUTOREMOVE; do
+	grep -qx "CONFIG_$o=y" .config || { echo "::error::CONFIG_$o was not taken"; missing=1; }
 done
 [ "$missing" = 0 ] || exit 1
 
