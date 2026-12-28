@@ -43,9 +43,11 @@ define KernelPackage/warp/config
 	source "$(SOURCE)/config.in"
 endef
 
+# Warnings in the code of MediaTek are no errors; what the kernel names one by one (-Werror=...) still is.
 define Build/Compile
 	$(MAKE) -C "$(LINUX_DIR)" V=1 \
 		$(KERNEL_MAKE_FLAGS) \
+		KCFLAGS="$(call iremap,$(BUILD_DIR),$(notdir $(BUILD_DIR))) $(call qstrip,$(CONFIG_KERNEL_CFLAGS)) -fno-caller-saves -Wno-error" \
 		M="$(PKG_BUILD_DIR)" \
 		$(foreach c, $(PKG_KCONFIG),$(if $(CONFIG_$c),CONFIG_$(c)=$(CONFIG_$(c)))) \
 		modules

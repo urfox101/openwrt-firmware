@@ -98,6 +98,7 @@ $(info EXTRA_CFLAGS=${EXTRA_CFLAGS})
 
 MAKE_OPTS:= \
 	$(KERNEL_MAKE_FLAGS) \
+	KCFLAGS="$(call iremap,$(BUILD_DIR),$(notdir $(BUILD_DIR))) $(call qstrip,$(CONFIG_KERNEL_CFLAGS)) -fno-caller-saves -Wno-error" \
 	SUBDIRS="$(PKG_BUILD_DIR)" \
 	CROSS_COMPILE="$(TARGET_CROSS)" \
 	ARCH="$(LINUX_KARCH)" \
@@ -105,6 +106,7 @@ MAKE_OPTS:= \
 	EXTRA_CFLAGS="$(EXTRA_CFLAGS)" \
 	$(KCONFIG_FLAGS)
 
+# Warnings in the code of MediaTek are no errors; what the kernel names one by one (-Werror=...) still is.
 define Build/Compile
 	 $(MAKE) -C "$(LINUX_DIR)" \
 		$(MAKE_OPTS) \

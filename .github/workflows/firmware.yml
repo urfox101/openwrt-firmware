@@ -154,7 +154,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: log-${{ matrix.device }}
-          path: openwrt/build.log
+          path: openwrt/build*.log
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4

@@ -24,11 +24,11 @@ jobs=$(nproc)
 build() {
 	make -j"$jobs" -k V=s "$@" > build.log 2>&1 && return 0
 	echo "::endgroup::"
-	grep -nE '(error|undefined reference|No rule to make|modpost: ".*" |\*\*\* |\(NEW\)|Error in reading).*' build.log | grep -vE 'Werror|-error|ignored|error\.[cho]|not remade' | sort -u -t: -k2 | head -n 60 | cut -c 1-300
+	grep -nE '(error|undefined reference|No rule to make|modpost: ".*" |\*\*\* |\(NEW\)|Error in reading).*' build.log | grep -vE ' -Werror|-error|ignored|error\.[cho]|not remade' | sort -u -t: -k2 | head -n 60 | cut -c 1-300
 	echo "--- end of the log"
 	tail -n 40 build.log | cut -c 1-300
 	echo "::error::make $* failed"
-	exit 1
+	return 1
 }
 
 rm -f .config
@@ -45,7 +45,7 @@ rm -f .config
 	for p in $modules $programs; do echo "CONFIG_PACKAGE_$p=m"; done
 } >> .config
 make defconfig
-missing=0
+missing=0 failed=0
 for p in $modules $programs; do
 	grep -Eq "^CONFIG_PACKAGE_$p=[my]" .config || { echo "::error::$p cannot be selected"; missing=1; }
 done
@@ -57,10 +57,17 @@ for o in CCACHE AUTOREMOVE; do
 done
 [ "$missing" = 0 ] || exit 1
 
-echo "::group::Tools"; build tools/install; touch .tools-ready; echo "::endgroup::"
-echo "::group::Toolchain"; build toolchain/install; echo "::endgroup::"
-echo "::group::Kernel modules"; build target/compile; echo "::endgroup::"
-for d in $dirs; do echo "::group::$d"; build "package/$d/compile"; echo "::endgroup::"; done
+echo "::group::Tools"; build tools/install || exit 1; touch .tools-ready; echo "::endgroup::"
+echo "::group::Toolchain"; build toolchain/install || exit 1; echo "::endgroup::"
+echo "::group::Kernel modules"; build target/compile || exit 1; echo "::endgroup::"
+grep -H "CONFIG_WERROR" build_dir/target-*/linux-mediatek_filogic/linux-[0-9]*/.config || true
+# One that fails does not keep the others from showing their errors.
+for d in $dirs; do
+	echo "::group::$d"
+	build "package/$d/compile" || { failed=1; cp build.log "build-$(echo "$d" | tr / -).log"; }
+	echo "::endgroup::"
+done
+[ "$failed" = 0 ] || exit 1
 echo "::group::Kernel image"
 linux=$(echo "$src"/build_dir/target-*/linux-mediatek_filogic)
 version=$(echo "$linux"/linux-[0-9]*)
