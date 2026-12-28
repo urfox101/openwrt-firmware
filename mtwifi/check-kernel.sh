@@ -29,3 +29,13 @@ for p in "$g/backport-$series"/*.patch "$g/pending-$series"/*.patch "$g/hack-$se
 done
 echo "$count patches for Linux $version, $failed failed"
 [ "$failed" = 0 ]
+
+# An option without a value makes the build stop and ask. Those of our patches need one.
+here=$(cd "$(dirname "$0")" && pwd)/files/target/linux
+for o in $({
+	sed -n 's/^+[[:space:]]*\(menu\)\{0,1\}config \([A-Z0-9_a-z]*\)$/\2/p' "$here"/*/*-"$series"/*.patch
+	find "$here" -name Kconfig -exec sed -n 's/^[[:space:]]*\(menu\)\{0,1\}config \([A-Z0-9_a-z]*\)$/\2/p' {} +
+} | sort -u); do
+	grep -qE "CONFIG_$o[ =]" "$g/config-$series" "$t/filogic/config-$series" || { echo "::error::no value for CONFIG_$o"; failed=1; }
+done
+[ "$failed" = 0 ]

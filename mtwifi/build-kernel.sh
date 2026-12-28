@@ -24,7 +24,7 @@ jobs=$(nproc)
 build() {
 	make -j"$jobs" -k V=s "$@" > build.log 2>&1 && return 0
 	echo "::endgroup::"
-	grep -nE '(error|undefined reference|No rule to make|modpost: ".*" ).*' build.log | grep -vE 'Werror|-error|ignored|error\.[cho]' | sort -u -t: -k2 | head -n 60 | cut -c 1-300
+	grep -nE '(error|undefined reference|No rule to make|modpost: ".*" |\*\*\* |\(NEW\)|Error in reading).*' build.log | grep -vE 'Werror|-error|ignored|error\.[cho]|not remade' | sort -u -t: -k2 | head -n 60 | cut -c 1-300
 	echo "--- end of the log"
 	tail -n 40 build.log | cut -c 1-300
 	echo "::error::make $* failed"
@@ -36,6 +36,8 @@ rm -f .config
 {
 	echo "CONFIG_TARGET_mediatek_filogic_DEVICE_$profile=y"
 	echo "CONFIG_CCACHE=y"
+	# Decides by the content of files and not by their time whether the tools from the cache are current.
+	echo "CONFIG_AUTOREMOVE=y"
 	sed '/^#/d' "$here/config/driver" "$here/config/driver-$device"
 	for p in $modules $programs; do echo "CONFIG_PACKAGE_$p=m"; done
 } >> .config

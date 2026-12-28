@@ -6,8 +6,8 @@ Subject: [PATCH] mediatek: enable what the mt_wifi driver needs in the kernel
 The driver and its tools use the wireless extensions. The hardware NAT module needs conntrack and the NETSYS V2 option.
 ---
  target/linux/generic/config-6.12          | 10 +++++-----
- target/linux/mediatek/filogic/config-6.12 | 13 +++++++++++++
- 2 files changed, 18 insertions(+), 5 deletions(-)
+ target/linux/mediatek/filogic/config-6.12 | 15 +++++++++++++++
+ 2 files changed, 20 insertions(+), 5 deletions(-)
 
 diff --git a/target/linux/generic/config-6.12 b/target/linux/generic/config-6.12
 index 4385d93..1c6f2e9 100644
@@ -33,7 +33,7 @@ index 4385d93..1c6f2e9 100644
  # CONFIG_WIZNET_W5300 is not set
  # CONFIG_WL1251 is not set
 diff --git a/target/linux/mediatek/filogic/config-6.12 b/target/linux/mediatek/filogic/config-6.12
-index 1fae94f..e1ce737 100644
+index 1fae94f..1c03e42 100644
 --- a/target/linux/mediatek/filogic/config-6.12
 +++ b/target/linux/mediatek/filogic/config-6.12
 @@ -258,6 +258,8 @@ CONFIG_MDIO_DEVRES=y
@@ -57,7 +57,12 @@ index 1fae94f..e1ce737 100644
  # CONFIG_NET_AIROHA is not set
  CONFIG_NET_DEVLINK=y
  CONFIG_NET_DSA=y
-@@ -323,11 +330,17 @@ CONFIG_NET_DSA_TAG_MTK=y
+@@ -320,14 +327,22 @@ CONFIG_NET_DSA_MT7530=y
+ CONFIG_NET_DSA_MT7530_MDIO=y
+ CONFIG_NET_DSA_MT7530_MMIO=y
+ CONFIG_NET_DSA_TAG_MTK=y
++# CONFIG_NET_DSA_TAG_MXL862 is not set
++# CONFIG_NET_DSA_TAG_MXL862_8021Q is not set
  CONFIG_NET_EGRESS=y
  CONFIG_NET_FLOW_LIMIT=y
  CONFIG_NET_INGRESS=y

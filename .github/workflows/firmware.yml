@@ -107,7 +107,7 @@ jobs:
           path: |
             openwrt/staging_dir/host
             openwrt/build_dir/host
-          key: tools-${{ env.VERSION }}
+          key: tools2-${{ env.VERSION }}
 
       - name: Restore downloads and ccache
         if: steps.finished.outputs.cache-hit != 'true'
@@ -138,7 +138,7 @@ jobs:
           path: |
             openwrt/staging_dir/host
             openwrt/build_dir/host
-          key: tools-${{ env.VERSION }}
+          key: tools2-${{ env.VERSION }}
 
       - name: Keep downloads and ccache
         if: always() && steps.state.outputs.tools == 'ready'
@@ -148,6 +148,14 @@ jobs:
             openwrt/dl
             ccache
           key: work-${{ matrix.device }}-${{ github.run_id }}
+
+      - name: Log of the build
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-${{ matrix.device }}
+          path: openwrt/build.log
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
@@ -174,7 +182,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential gawk gettext libncurses-dev python3-setuptools rsync unzip wget zstd file qemu-user-static nftables linux-modules-extra-$(uname -r)
+          sudo apt-get install -y --no-install-recommends build-essential gawk gettext libncurses-dev python3-setuptools rsync unzip wget zstd file qemu-user-static nftables
 
       - name: ImageBuilder
         run: |
