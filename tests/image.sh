@@ -15,7 +15,8 @@ for t in "$here"/packages/*/tests/*_test.uc; do
 	p=${t#"$here"/packages/} p=${p%%/*}
 	[ "$device" = ea0326gmp ] || [ "$p" != luci-app-ea0326gmp-router ] || continue
 	echo "== $p"
-	(cd "$root" && uc "/t/${t#"$here"/}")
+	sudo rm -rf "$root/tmp/case" && sudo mkdir "$root/tmp/case"
+	uc "/t/${t#"$here"/}" /tmp/case
 done
 # Everything written in ucode has to compile with the modules that are in the image.
 for f in "$root"/usr/sbin/*; do
