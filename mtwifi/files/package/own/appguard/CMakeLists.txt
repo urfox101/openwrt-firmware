@@ -10,7 +10,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Everything that decides something: no system calls, tested on every system.
 add_library(appguard_core STATIC src/flows.cpp src/hello.cpp src/rules.cpp src/usage.cpp)
 target_include_directories(appguard_core PUBLIC src)
-target_compile_features(appguard_core PUBLIC cxx_std_20)
+target_compile_features(appguard_core PUBLIC cxx_std_23)
 target_compile_options(appguard_core PUBLIC -Wall -Wextra -Wpedantic -Wshadow -Wconversion $<$<BOOL:${APPGUARD_WERROR}>:-Werror>)
 if(NOT APPGUARD_TESTS)
 	target_compile_options(appguard_core PUBLIC -fno-rtti -fno-exceptions -ffunction-sections -fdata-sections)

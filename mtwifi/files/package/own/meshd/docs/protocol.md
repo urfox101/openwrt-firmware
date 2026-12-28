@@ -1,4 +1,4 @@
-# EasyMesh Release 1 協定與開源實作：自製 C++20 stack 用
+# EasyMesh Release 1 協定與開源實作：自製 C++23 stack 用
 
 日期：2026-12-25。目標：OpenWrt 25.12（MT7981、aarch64_cortex-a53、musl、約 57 MB 可用 RAM、77 MB 可用 flash）。驅動介面不在本文範圍，見 `driver-interface.md`。
 
@@ -574,7 +574,7 @@ meshkeeper 記錄：25.12 的 hostapd 不會用 WPS 交付剛好 8 字元的 bac
 
 | 套件 | 版本 | apk → 解開 | 授權 | 說明 |
 |---|---|---|---|---|
-| GCC | 14.3.0 | | | 預設工具鏈，musl 1.2.5；需明確加 `-std=c++20` |
+| GCC | 14.3.0 | | | 預設工具鏈，musl 1.2.5；專案使用 `-std=c++23` |
 | **libstdcpp6** | 14.3.0-r5 | **643,416 bytes → 約 2.10 MB** | GPL-3.0＋Runtime Library Exception [憶] | 預設韌體沒有，要加進映像 |
 | libmbedtls21 | 3.6.8 | 345 KB → 728 KB | Apache-2.0 OR GPL-2.0-or-later | 預設已有 |
 | libubox | 2026-11-02 `ff13b89e` | 33 KB → 67 KB | ISC | 預設已有 |
@@ -583,7 +583,7 @@ meshkeeper 記錄：25.12 的 hostapd 不會用 WPS 交付剛好 8 字元的 bac
 | libopenssl3 | 3.5.10 | 2.03 MB → 5.0 MB | Apache-2.0 [憶] | 太大，不建議 |
 
 - **加密用 mbedTLS**：查過 25.12.7 的 libmbedtls21 二進位，含 `mbedtls_dhm_calc_secret`、`mbedtls_mpi_exp_mod`、`mbedtls_md_hmac`、`mbedtls_aes_crypt_cbc`、`mbedtls_sha256`、`mbedtls_ctr_drbg_random`，足夠做 §7，不需另加函式庫。DHM 屬舊式 API；包一層自己的介面，日後換版較容易。
-- **C++20 支援**（[GCC 14.3 libstdc++ 狀態](https://gcc.gnu.org/onlinedocs/gcc-14.3.0/libstdc++/manual/manual/status.html)）：concepts、ranges、span、coroutines、jthread、source_location、`std::format` 都有。`std::expected` 是 C++23。`std::format` 與 iostream 會增加體積，可用 `snprintf`。
+- **C++20 支援**（[GCC 14.3 libstdc++ 狀態](https://gcc.gnu.org/onlinedocs/gcc-14.3.0/libstdc++/manual/manual/status.html)）：concepts、ranges、span、coroutines、jthread、source_location、`std::format` 都有。專案已改用 C++23，`std::expected` 也可以用。`std::format` 與 iostream 會增加體積，可用 `snprintf`。
 - **事件迴圈**：libubox 的 uloop，單執行緒，可直接接 ubus。`utils.h` 與 `libubus.h` 有 C++ 保護，但 `uloop.h`、`blob.h`、`list.h` 沒有 `__cplusplus` 區塊。把 uloop／ubus 包在小型 C 檔內，或自己加 `extern "C"`；另一個選擇是自寫 epoll＋timerfd，只讓 ubus 的 fd 掛進來。
 - **體積**：動態 libstdc++ 約多 2.1 MB，相對 77 MB 可用 flash 沒問題。若只有一支 daemon，可比較 `-static-libstdc++ -static-libgcc -Wl,--gc-sections`。建議旗標 `-Os -flto`，視需要 `-fno-rtti`。未實際量測。
 - **程序劃分**：建議單一程序、三個模組（1905、agent、controller），省一份執行期記憶體；模組間仍用訊息介面，方便在主機上單獨測試。

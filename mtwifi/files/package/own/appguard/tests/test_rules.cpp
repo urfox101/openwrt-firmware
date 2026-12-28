@@ -10,7 +10,7 @@ static const char *const text = "# apps\napp facebook facebook.com fbcdn.net\nap
 
 TEST(Rules, Judge) {
 	Rules r;
-	ASSERT_FALSE(r.load(text));
+	ASSERT_TRUE(r.load(text));
 	EXPECT_EQ(r.persons(), (std::vector<unsigned>{1, 2, 3}));
 	EXPECT_TRUE(r.judge(1, "edge-chat.facebook.com").block);
 	EXPECT_EQ(r.judge(1, "edge-chat.facebook.com").app, "messenger");
@@ -28,11 +28,11 @@ TEST(Rules, Judge) {
 
 TEST(Rules, BadLines) {
 	Rules r;
-	EXPECT_EQ(r.load("app line line.me\nperson x line\n"), 2u);
-	EXPECT_EQ(r.load("person 0 line"), 1u);
-	EXPECT_EQ(r.load("hello 1"), 1u);
-	EXPECT_EQ(r.load("person"), 1u);
-	EXPECT_FALSE(r.load(""));
+	EXPECT_EQ(r.load("app line line.me\nperson x line\n").error(), 2u);
+	EXPECT_EQ(r.load("person 0 line").error(), 1u);
+	EXPECT_EQ(r.load("hello 1").error(), 1u);
+	EXPECT_EQ(r.load("person").error(), 1u);
+	EXPECT_TRUE(r.load(""));
 }
 
 TEST(Usage, LastDayOnly) {

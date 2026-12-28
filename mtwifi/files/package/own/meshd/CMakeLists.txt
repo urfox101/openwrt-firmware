@@ -9,7 +9,7 @@ option(MESHD_FETCH "Download mbedTLS and GoogleTest when they are not installed"
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_library(meshd_options INTERFACE)
-target_compile_features(meshd_options INTERFACE cxx_std_20)
+target_compile_features(meshd_options INTERFACE cxx_std_23)
 target_compile_options(meshd_options INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion $<$<BOOL:${MESHD_WERROR}>:-Werror>)
 if(NOT MESHD_TESTS)
 	target_compile_options(meshd_options INTERFACE -fno-rtti -ffunction-sections -fdata-sections)

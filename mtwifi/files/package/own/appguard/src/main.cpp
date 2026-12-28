@@ -76,8 +76,8 @@ int main(int argc, char **argv) {
 	if (!read_file(argv[1], text))
 		return fail(argv[1]);
 	appguard::Rules rules;
-	if (const auto line = rules.load(text)) {
-		std::fprintf(stderr, "appguard: %s: line %zu makes no sense\n", argv[1], *line);
+	if (const auto loaded = rules.load(text); !loaded) {
+		std::fprintf(stderr, "appguard: %s: line %zu makes no sense\n", argv[1], loaded.error());
 		return 1;
 	}
 

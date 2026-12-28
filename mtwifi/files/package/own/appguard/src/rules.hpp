@@ -1,9 +1,10 @@
 // Which names belong to which app, and who may not use it.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <map>
-#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -19,8 +20,8 @@ struct Verdict {
 class Rules {
 public:
 	// Lines:  app <id> <domain>...   person <number> <blocked app>...   site <number> <blocked domain>...
-	// Returns the number of the first line that makes no sense.
-	std::optional<std::size_t> load(std::string_view text);
+	// The error is the number of the first line that makes no sense.
+	std::expected<void, std::size_t> load(std::string_view text);
 
 	// Subdomains belong to a domain. The longest match names the app, any match can block.
 	Verdict judge(unsigned person, std::string_view name) const;

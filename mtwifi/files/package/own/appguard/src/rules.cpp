@@ -23,7 +23,7 @@ std::vector<std::string_view> words(std::string_view line) {
 
 } // namespace
 
-std::optional<std::size_t> Rules::load(std::string_view text) {
+std::expected<void, std::size_t> Rules::load(std::string_view text) {
 	domains_.clear();
 	persons_.clear();
 	std::size_t number = 0;
@@ -35,7 +35,7 @@ std::optional<std::size_t> Rules::load(std::string_view text) {
 		if (w.empty() || w[0].starts_with('#'))
 			continue;
 		if (w.size() < 2)
-			return number;
+			return std::unexpected(number);
 		if (w[0] == "app") {
 			for (std::size_t i = 2; i < w.size(); ++i)
 				domains_[std::string(w[i])].emplace_back(w[1]);
@@ -44,15 +44,15 @@ std::optional<std::size_t> Rules::load(std::string_view text) {
 		unsigned person = 0;
 		const auto [rest, error] = std::from_chars(w[1].data(), w[1].data() + w[1].size(), person);
 		if (error != std::errc{} || rest != w[1].data() + w[1].size() || person == 0 || person > 999)
-			return number;
+			return std::unexpected(number);
 		if (w[0] == "person")
 			persons_[person].apps.insert(w.begin() + 2, w.end());
 		else if (w[0] == "site")
 			persons_[person].sites.insert(w.begin() + 2, w.end());
 		else
-			return number;
+			return std::unexpected(number);
 	}
-	return std::nullopt;
+	return {};
 }
 
 Verdict Rules::judge(unsigned person, std::string_view name) const {

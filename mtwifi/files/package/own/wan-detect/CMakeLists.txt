@@ -10,7 +10,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Everything that decides something: no system calls, tested on every system.
 add_library(wandetect_core STATIC src/frames.cpp src/json.cpp src/survey.cpp src/uci.cpp src/watcher.cpp)
 target_include_directories(wandetect_core PUBLIC src)
-target_compile_features(wandetect_core PUBLIC cxx_std_20)
+target_compile_features(wandetect_core PUBLIC cxx_std_23)
 target_compile_options(wandetect_core PUBLIC -Wall -Wextra -Wpedantic -Wshadow -Wconversion $<$<BOOL:${WANDETECT_WERROR}>:-Werror>)
 if(NOT WANDETECT_TESTS)
 	target_compile_options(wandetect_core PUBLIC -fno-rtti -fno-exceptions -ffunction-sections -fdata-sections)
