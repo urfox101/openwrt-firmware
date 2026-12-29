@@ -23,7 +23,7 @@ lists="$here/common/packages $here/devices/$device/packages $here/variants/$vari
 own="" packages=""
 for f in $lists; do
 	own="$own $(sed -e '/^#/d' -e '/^--$/,$d' "$f")"
-	packages="$packages $(sed -e '1,/^--$/d' -e '/^#/d' "$f")"
+	packages="$packages $(awk '/^--$/ { packages=1; next } packages && !/^#/' "$f")"
 done
 packages=$(echo $packages)
 disabled=$(cat "$here/variants/$variant/disabled-services" 2>/dev/null || true)
