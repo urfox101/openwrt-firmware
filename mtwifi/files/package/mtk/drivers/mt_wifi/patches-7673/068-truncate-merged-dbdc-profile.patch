@@ -1,0 +1,80 @@
+--- a/mt_wifi/embedded/common/multi_profile.c
++++ b/mt_wifi/embedded/common/multi_profile.c
+@@ -293,40 +293,27 @@
+-{
+-	INT retval = NDIS_STATUS_FAILURE;
+-	RTMP_OS_FD_EXT srcf;
+-	UINT32 writeLen;
+-
+-	if (!fname)
+-		return retval;
+-
+-	srcf = os_file_open(fname, O_WRONLY | O_CREAT, 0);
+-
+-	if (srcf.Status) {
+-		MTWF_DBG(NULL, DBG_CAT_CFG, DBG_SUBCAT_ALL, DBG_LVL_ERROR, "Open file \"%s\" failed!\n", fname);
+-		return retval;
+-	}
+-
+-	if (buf) {
+-		writeLen = strlen(buf);
+-		if (writeLen > MAX_INI_BUFFER_SIZE) {
+-			MTWF_DBG(NULL, DBG_CAT_CFG, DBG_SUBCAT_ALL, DBG_LVL_ERROR,
+-					 "ERROR!! exceeded buffer size %d (> %d)!\n", writeLen, MAX_INI_BUFFER_SIZE);
+-			writeLen = MAX_INI_BUFFER_SIZE;
+-		}
+-
+-		retval = os_file_write(srcf, buf, writeLen);
+-
+-		if (retval > 0) {
+-			MTWF_DBG(NULL, DBG_CAT_CFG, DBG_SUBCAT_ALL, DBG_LVL_INFO,
+-					 "Write file \"%s\" success (size=%d)!\n", fname, writeLen);
+-			retval = NDIS_STATUS_SUCCESS;
+-		} else
+-			MTWF_DBG(NULL, DBG_CAT_CFG, DBG_SUBCAT_ALL, DBG_LVL_ERROR, "Write file \"%s\" failed(errCode=%d)!\n", fname, retval);
+-	} else
+-		retval = NDIS_STATUS_FAILURE;
+-
+-	if (os_file_close(srcf) != 0) {
+-		retval = NDIS_STATUS_FAILURE;
+-		MTWF_DBG(NULL, DBG_CAT_CFG, DBG_SUBCAT_ALL, DBG_LVL_ERROR, "Close file \"%s\" failed(errCode=%d)!\n", fname, retval);
+-	}
+-
+-	return retval;
++{
++	RTMP_OS_FD_EXT srcf;
++	INT len, written, done = 0;
++	INT retval = NDIS_STATUS_SUCCESS;
++
++	/* Validate before truncation. The merged buffer has a fixed capacity. */
++	if (!fname || !buf || !buf[0])
++		return NDIS_STATUS_FAILURE;
++	len = strnlen(buf, MAX_INI_BUFFER_SIZE);
++	if (len >= MAX_INI_BUFFER_SIZE)
++		return NDIS_STATUS_FAILURE;
++
++	srcf = os_file_open(fname, O_WRONLY | O_CREAT | O_TRUNC, 0);
++	if (srcf.Status)
++		return NDIS_STATUS_FAILURE;
++
++	while (done < len) {
++		written = os_file_write(srcf, buf + done, len - done);
++		if (written <= 0 || written > len - done) {
++			retval = NDIS_STATUS_FAILURE;
++			break;
++		}
++		done += written;
++	}
++	if (os_file_close(srcf) != 0)
++		retval = NDIS_STATUS_FAILURE;
++	return retval;
+@@ -4240,3 +4227,6 @@
+-	profile_path = multi_profile_fname_get(ad, MTB_MERGE_PROFILE);
+-	multi_profile_write(profile_path, final);
+-	retval = NDIS_STATUS_SUCCESS;
++	profile_path = multi_profile_fname_get(ad, MTB_MERGE_PROFILE);
++	/* The file is diagnostic. Keep using the valid in-memory merge. */
++	if (multi_profile_write(profile_path, final) != NDIS_STATUS_SUCCESS)
++		MTWF_DBG(NULL, DBG_CAT_CFG, DBG_SUBCAT_ALL, DBG_LVL_ERROR,
++			 "Failed to save merged DBDC profile\n");
++	retval = NDIS_STATUS_SUCCESS;

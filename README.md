@@ -39,6 +39,10 @@
 
 頻段和網卡統計僅供診斷，不能加總到介面的錯誤。各欄位為獨立累計，流量進行中查詢可能有時間差。無線 FCS 請看 `iwpriv ra0 stat` 或 `iwpriv rax0 stat` 的 `Rx with CRC`。本次修補同時變更 mt_wifi 與 mtk_warp_proxy 共用的資料結構，應使用同一版建置的模組。
 
+`data_8023` 是 `dup_8023`（重複訊框）、`invalid_amsdu_8023`（無效 A-MSDU）和 `other_8023`（其他處理失敗）的合計。加總 `rx_errors` 時只計一次。通過前置檢查後的 Null、QoS Null 等無資料訊框另列為 `nodata_8023`，不增加接收錯誤或丟棄總數。這個計數不能直接當作省電事件數。
+
+驅動重新產生 `DBDC_card0.dat` 時會先驗證合併內容，再截斷舊檔並完成短寫入。若寫入失敗，核心會記錄錯誤，雙頻仍使用記憶體中的合併設定。
+
 ## 更新 OpenWrt
 
 所有修改都在 `mtwifi/`，沒有另外維護一份 OpenWrt：

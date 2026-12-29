@@ -43,7 +43,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "Status = RTMP_AP_IoctlHandle(pAd, wrq, CMD_RTPRIV_IOCTL_RX_STATISTICS," in read("../os/linux/ap_ioctl.c")
     definitions = header[header.index("enum mt_rx_reason {"):header.index("typedef struct _BSS_STRUCT {")]
     (root / "reasons.h").write_text(definitions)
+    handler = function(read("ap/ap_data.c"), "INT ap_ieee_802_3_data_rx(")
+    checks = handler[handler.index("if (rx_chk_duplicate_frame("):handler.index("if ((pRxBlk->FN == 0)")]
+    assert handler.count("return ") == 5 and checks.count("return ") == 3
     fragments = [
+        "static int ap_checks(RTMP_ADAPTER *pAd, struct wifi_dev *wdev, RX_BLK *pRxBlk, MAC_TABLE_ENTRY *peer) {",
+        checks,
+        "return TRUE;\n}",
         function(header, "static inline ULONG mt_rx_total("),
         function(data, "static void mt_rx_account("),
         function(data, "VOID dev_rx_802_3_data_frm("),
@@ -54,9 +60,12 @@ with tempfile.TemporaryDirectory() as tmp:
         "}",
     ]
     (root / "driver.h").write_text("\n".join(fragments))
-    exe = root / "rx-test.exe"
+    profile = function(read("common/multi_profile.c"), "static INT multi_profile_write(")
+    (root / "profile.h").write_text(profile)
     opts = ["-std=c11", "-pthread", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-O2"]
     if sys.platform == "linux":
         opts += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
-    subprocess.run(["gcc", *opts, "-I", tmp, str(here / "mtwifi-rx.c"), "-o", str(exe)], check=True)
-    subprocess.run([exe], check=True)
+    for name in ("mtwifi-rx", "mtwifi-profile"):
+        exe = root / (name + ".exe")
+        subprocess.run(["gcc", *opts, "-I", tmp, str(here / (name + ".c")), "-o", str(exe)], check=True)
+        subprocess.run([exe], cwd=root, check=True)

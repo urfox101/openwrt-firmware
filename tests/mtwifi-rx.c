@@ -19,7 +19,16 @@
 #define atomic_long_read(p) atomic_load(p)
 #define os_snprintf_error(size, n) ((n) < 0 || (size_t)(n) >= (size))
 #define copy_to_user(to, from, n) (memcpy(to, from, n), 0)
-#define RELEASE_NDIS_PACKET(...) ((void)0)
+static unsigned released, dropped;
+#define RELEASE_NDIS_PACKET(...) ((void)++released)
+#define TXRX_STAT_SUPPORT
+#define IS_ENTRY_CLIENT(p) 1
+#define SST_ASSOC 1
+#define INC_COUNTER64(...) ((void)++dropped)
+#define MTWF_DBG(...) ((void)0)
+#define NDIS_STATUS_FAILURE 1
+#define rx_chk_duplicate_frame(ad, rx, wdev) ((rx)->duplicate)
+#define rx_chk_amsdu_invalid_frame(ad, rx, wdev) ((rx)->invalid_amsdu)
 
 typedef int INT;
 typedef unsigned char BOOLEAN;
@@ -53,13 +62,13 @@ typedef struct {
 } RTMP_IOCTL_INPUT_STRUCT;
 typedef struct { unsigned FrDs, SubType; } FRAME_CONTROL;
 typedef struct { unsigned U2M; } RXINFO_STRUC;
-typedef struct { struct wifi_dev *wdev; BSS_STRUCT *pMbss; } MAC_TABLE_ENTRY;
+typedef struct { struct wifi_dev *wdev; BSS_STRUCT *pMbss; int Sst; } MAC_TABLE_ENTRY;
 typedef struct {
 	unsigned band, bss_idx;
 	FRAME_CONTROL *FC;
 	RXINFO_STRUC *pRxInfo;
 	MAC_TABLE_ENTRY *peer;
-	BOOLEAN denied, success;
+	BOOLEAN denied, success, duplicate, invalid_amsdu;
 } RX_BLK;
 struct counters { unsigned rx_err_cnt, rx_drop_cnt; };
 
@@ -108,7 +117,7 @@ int main(void)
 	bind_ap(3, 1, 17);
 	FRAME_CONTROL fc = {0};
 	RXINFO_STRUC info = {1};
-	MAC_TABLE_ENTRY peer = {&slots[2].wdev, &slots[2]};
+	MAC_TABLE_ENTRY peer = {&slots[2].wdev, &slots[2], SST_ASSOC};
 	RX_BLK rx = {.band = 1, .FC = &fc, .pRxInfo = &info};
 
 	dev_rx_802_3_data_frm(&ad, &rx);
@@ -124,7 +133,7 @@ int main(void)
 	assert(mt_rx_total(&slots[2], MT_RX_WARP_DROP) == 8);
 	assert(mt_rx_total(&slots[0], MT_RX_WARP_ERR) == 0);
 
-	char msg[512];
+	char msg[1024];
 	RTMP_IOCTL_INPUT_STRUCT req = {.ifr_ifrn = {"rax0"}, .u.data.pointer = msg};
 	assert(!mt_show_rx_errors(&ad, "invalid", &req));
 	assert(mt_show_rx_errors(&ad, NULL, &req));
@@ -204,6 +213,58 @@ int main(void)
 		assert(!pthread_join(threads[i], NULL));
 	assert(mt_rx_total(&slots[2], MT_RX_WARP_ERR) == 200012);
 	assert(mt_rx_total(&slots[0], MT_RX_WARP_ERR) == 1);
+	/* Exercise the real AP rejection branches, including their precedence.
+	 * Both radios use OMAC zero. Every rejected packet is freed once. */
+	ops.ieee_802_3_data_rx = ap_checks;
+	info.U2M = 1;
+	for (unsigned band = 0; band < 2; band++) {
+		BSS_STRUCT *bss = &slots[2 * band];
+		ULONG errors = mt_rx_total(bss, MT_RX_WARP_ERR);
+		ULONG drops = mt_rx_total(bss, MT_RX_WARP_DROP);
+		ULONG other = mt_rx_total(&slots[2 - 2 * band], MT_RX_WARP_ERR);
+		peer.wdev = &bss->wdev;
+		peer.pMbss = bss;
+		rx.band = band;
+		released = dropped = 0;
+		for (unsigned subtype = 0; subtype < 16; subtype++) {
+			fc.SubType = subtype;
+			dev_rx_802_3_data_frm(&ad, &rx);
+		}
+		assert(released == 8 && dropped == 0);
+		assert(bss->rx_fail[MT_RX_8023_NODATA] == 8);
+		assert(mt_rx_total(bss, MT_RX_WARP_ERR) == errors);
+		assert(mt_rx_total(bss, MT_RX_WARP_DROP) == drops);
+		fc.SubType = 12;
+		rx.duplicate = rx.invalid_amsdu = 1;
+		dev_rx_802_3_data_frm(&ad, &rx);
+		rx.duplicate = 0;
+		dev_rx_802_3_data_frm(&ad, &rx);
+		rx.invalid_amsdu = 0;
+		assert(released == 10 && dropped == 2);
+		assert(bss->rx_fail[MT_RX_8023_DUP] == 1);
+		assert(bss->rx_fail[MT_RX_8023_AMSDU] == 1);
+		assert(mt_rx_total(bss, MT_RX_WARP_ERR) == errors + 2);
+		assert(mt_rx_total(bss, MT_RX_WARP_DROP) == drops + 2);
+		assert(mt_rx_total(&slots[2 - 2 * band], MT_RX_WARP_ERR) == other);
+		strcpy(req.ifr_ifrn.ifrn_name, bss->wdev.if_dev->name);
+		assert(mt_show_rx_errors(&ad, NULL, &req));
+		assert(strstr(msg, band ? "data_8023=3 " : "data_8023=2 "));
+		assert(strstr(msg, "dup_8023=1 invalid_amsdu_8023=1 "));
+		assert(strstr(msg, band ? "other_8023=1 nodata_8023=8" : "other_8023=0 nodata_8023=8"));
+		rx.denied = 1;
+		dev_rx_802_3_data_frm(&ad, &rx);
+		rx.denied = 0;
+		assert(mt_rx_total(bss, MT_RX_WARP_ERR) == errors + 3);
+	}
+	/* All counters must fit the private ioctl buffer even at ULONG_MAX. */
+	for (int i = 0; i < MT_RX_REASONS; i++)
+		atomic_store(&slots[2].rx_fail[i], -1);
+	ad.ApCfg.rx_band[1].unmapped = ad.ApCfg.rx_band[1].ambiguous = -1;
+	ad.ApCfg.rx_band[1].icv = ad.ApCfg.rx_band[1].mic = -1;
+	ad.ApCfg.rx_invalid_band = -1;
+	assert(mt_show_rx_errors(&ad, NULL, &req));
+	assert(req.u.data.length == strlen(msg) + 1 && req.u.data.length <= sizeof(msg));
+	assert(strstr(msg, "nodata_8023="));
 	puts("PASS mtwifi RX attribution, reasons, filters, reporting and 200000 concurrent increments");
 	return 0;
 }
