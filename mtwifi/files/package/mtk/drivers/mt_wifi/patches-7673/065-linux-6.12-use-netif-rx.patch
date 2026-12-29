@@ -1,0 +1,17 @@
+--- a/mt_wifi/os/linux/rt_profile.c
++++ b/mt_wifi/os/linux/rt_profile.c
+@@ -1613 +1613 @@
+-		netif_rx_ni(pOSPkt);
++		netif_rx(pOSPkt);
+--- a/mt_wifi/embedded/common/sniffer_radiotap.c
++++ b/mt_wifi/embedded/common/sniffer_radiotap.c
+@@ -577,3 +577,3 @@
+ #endif
+-	netif_rx_ni(pOSPkt);
++	netif_rx(pOSPkt);
+ #ifdef SNIFFER_MT7615_RMAC_INC
+@@ -1129,3 +1129,3 @@
+ 	pOSPkt->ip_summed = CHECKSUM_NONE;
+-	netif_rx_ni(pOSPkt);
++	netif_rx(pOSPkt);
+ 	return;
