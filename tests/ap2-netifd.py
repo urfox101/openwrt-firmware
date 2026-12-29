@@ -90,11 +90,25 @@ def case(source, root, *, archived=None):
         print("OBJECTS", objects)
         if archived is None:
             assert daemon.poll() is None and lan and wireless, "netifd startup failed"
-            # A daemon stuck before uloop_run() cannot answer this request.
-            status = json.loads(sp.check_output(
-                cmd + ["/bin/ubus", "call", "network.interface.lan", "status"], timeout=5))
-            assert isinstance(status.get("up"), bool), status
-            print("LAN status RPC answered")
+            # The first request may queue behind initialization in this minimal
+            # chroot. Require a real response twice, with a short steady-state limit.
+            for limit in (30, 5):
+                started = time.monotonic()
+                try:
+                    status = json.loads(sp.check_output(
+                        cmd + ["/bin/ubus", "-t", str(limit), "call",
+                               "network.interface.lan", "status", "{}"],
+                        stdin=sp.DEVNULL, timeout=limit + 1))
+                except (sp.SubprocessError, ValueError):
+                    for p in (bus, daemon):
+                        if p.poll() is None:
+                            proc = Path(f"/proc/{p.pid}")
+                            print(p.pid, "waiting in", (proc / "wchan").read_text(),
+                                  "syscall", (proc / "syscall").read_text().split()[0])
+                            print("descriptors", {x.name: os.readlink(x) for x in (proc / "fd").iterdir()})
+                    raise
+                assert isinstance(status.get("up"), bool), status
+                print(f"LAN status RPC answered in {time.monotonic() - started:.3f}s")
         try:
             probe = sp.run(cmd + ["/usr/bin/ucode", "/probe.uc"], timeout=5,
                            stdout=sp.PIPE, text=True)
