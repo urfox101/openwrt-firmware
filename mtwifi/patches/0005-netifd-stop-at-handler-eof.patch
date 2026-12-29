@@ -1,0 +1,25 @@
+Subject: [PATCH] netifd: stop reading wireless handler output at EOF
+
+EOF can leave f.error() clear and stall netifd before LAN setup.
+Use a higher release so ImageBuilder selects the fixed package.
+Adapted from https://github.com/chasey-dev/immortalwrt-mt798x-rebase/commit/519de1389b62144743cafd7f563f1e8d848871c1
+
+--- a/package/network/config/netifd/Makefile
++++ b/package/network/config/netifd/Makefile
+@@ -4 +4 @@ PKG_NAME:=netifd
+-PKG_RELEASE:=2
++PKG_RELEASE:=102
+--- a/package/network/config/netifd/files/lib/netifd/utils.uc
++++ b/package/network/config/netifd/files/lib/netifd/utils.uc
+@@ -57,4 +57,7 @@ export function handler_load(path, cb)
+-		while (!f.error()) {
+-			let data = trim(f.read("line"));
+-			try {
+-				data = json(data);
++		while (true) {
++			let data = f.read("line");
++			if (data == null || data == "")
++				break;
++
++			try {
++				data = json(trim(data));

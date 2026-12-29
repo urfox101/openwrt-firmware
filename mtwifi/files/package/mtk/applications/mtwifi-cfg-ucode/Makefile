@@ -7,7 +7,7 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=mtwifi-cfg-ucode
 PKG_LICENSE:=GPL-2.0
 PKG_VERSION:=3
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -50,6 +50,8 @@ endef
 
 define Package/mtwifi-cfg-ucode/install
 	$(CP) ./files/* $(1)/
+	$(INSTALL_BIN) ./files/lib/netifd/wireless/mtwifi.sh $(1)/lib/netifd/wireless/
+	$(INSTALL_BIN) ./files/lib/wifi/mtwifi.sh ./files/lib/wifi/mtwifi.uc $(1)/lib/wifi/
 endef
 
 $(eval $(call BuildPackage,mtwifi-cfg-ucode))

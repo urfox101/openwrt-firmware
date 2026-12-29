@@ -26,6 +26,23 @@
 
 刷入另一份韌體並保留設定即可。第一次開機時，兩個方向都會轉換 Wi-Fi 名稱、密碼、頻道和 VLAN 的 Wi-Fi，舊檔留在 `/etc/config-wireless.*`。無線回程和中繼不會轉換。EasyMesh 只能在 `mtwifi` 之間使用。
 
+## mtwifi 接收錯誤
+
+在 AP 上執行 `iwpriv ra0 rx errors` 或 `iwpriv rax0 rx errors`，用兩次讀值的差額比較相同時間內的變化。查詢不會重設計數器。驅動依頻段和 OMAC 找到唯一啟用的 AP 介面，避免不同頻段使用相同 OMAC 時把錯誤記到第一個介面。
+
+| 統計範圍 | 欄位與意義 |
+|---|---|
+| 計入該介面的 `rx_errors` | `no_peer` 找不到可用的用戶端或介面、`denied` 接收檢查拒絕、`data_8023` 和 `data_80211` 對應資料處理失敗、`cipher` 進入解密錯誤計數分支、`warp_err` 硬體加速回報的錯誤 |
+| 另列的介面統計 | `warp_drop` 為硬體回報的丟棄數，不重複加進錯誤總數 |
+| 頻段共用 | `band_unmapped` 無匹配介面、`band_ambiguous` 多個介面匹配、`band_icv` 與 `band_mic` 為接收檢查觀察到的完整性錯誤旗標 |
+| 整張網卡 | `invalid_band` 接收描述元的頻段超出範圍 |
+
+頻段和網卡統計僅供診斷，不能加總到介面的錯誤。各欄位為獨立累計，流量進行中查詢可能有時間差。無線 FCS 請看 `iwpriv ra0 stat` 或 `iwpriv rax0 stat` 的 `Rx with CRC`。本次修補同時變更 mt_wifi 與 mtk_warp_proxy 共用的資料結構，應使用同一版建置的模組。
+
+`data_8023` 是 `dup_8023`（重複訊框）、`invalid_amsdu_8023`（無效 A-MSDU）和 `other_8023`（其他處理失敗）的合計。加總 `rx_errors` 時只計一次。通過前置檢查後的 Null、QoS Null 等無資料訊框另列為 `nodata_8023`，不增加接收錯誤或丟棄總數。這個計數不能直接當作省電事件數。
+
+驅動重新產生 `DBDC_card0.dat` 時會先驗證合併內容，再截斷舊檔並完成短寫入。若寫入失敗，核心會記錄錯誤，雙頻仍使用記憶體中的合併設定。
+
 ## 更新 OpenWrt
 
 所有修改都在 `mtwifi/`，沒有另外維護一份 OpenWrt：

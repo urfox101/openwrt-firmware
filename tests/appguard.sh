@@ -28,7 +28,31 @@ ip netns exec ag-router sysctl -qw net.ipv4.ip_forward=1 net.netfilter.nf_conntr
 ip netns exec ag-router nft -f "$nft"
 
 openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=test -keyout "$dir/key" -out "$dir/cert" -days 2 2>/dev/null
-ip netns exec ag-server openssl s_server -accept 443 -key "$dir/key" -cert "$dir/cert" -www -quiet > /dev/null 2>&1 &
+# A blocked, segmented ClientHello can leave a partial record on the server.
+# Accept the next connection independently and bound each handshake.
+ip netns exec ag-server python3 - "$dir/cert" "$dir/key" <<'PY' &
+import http.server, ssl, sys
+
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(*sys.argv[1:])
+
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"ok")
+
+class Server(http.server.ThreadingHTTPServer):
+    def finish_request(self, request, addr):
+        request.settimeout(5)
+        try:
+            with context.wrap_socket(request, server_side=True) as tls:
+                super().finish_request(tls, addr)
+        except (ssl.SSLError, TimeoutError, ConnectionError):
+            pass
+
+Server(("10.9.2.2", 443), Page).serve_forever()
+PY
 echo $! > "$dir/server.pid"
 ip netns exec ag-server python3 -m http.server 80 --directory "$dir" > /dev/null 2>&1 &
 echo $! > "$dir/http.pid"
@@ -37,7 +61,7 @@ sleep 1
 # get <name> [curl options]: does a page come back?
 get() {
 	name=$1; shift
-	ip netns exec ag-phone curl -sk -o /dev/null --http1.1 --max-time 4 --resolve "$name:443:10.9.2.2" --resolve "$name:80:10.9.2.2" "$@" "https://$name/"
+	ip netns exec ag-phone curl -skS -o /dev/null --http1.1 --max-time 4 --resolve "$name:443:10.9.2.2" --resolve "$name:80:10.9.2.2" "$@" "https://$name/"
 }
 yes() { get "$@" || { echo "::error::$1 should work"; exit 1; }; echo "ok: $1 works"; }
 no() { ! get "$@" || { echo "::error::$1 should be refused"; exit 1; }; echo "ok: $1 is refused"; }

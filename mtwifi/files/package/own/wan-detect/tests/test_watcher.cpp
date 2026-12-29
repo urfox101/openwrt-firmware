@@ -137,6 +137,24 @@ TEST_F(WatcherTest, FindsTheInternetAtAnotherJack) {
 	EXPECT_EQ(status().last_change, house.moves[0].first);
 }
 
+TEST_F(WatcherTest, FollowsOneUplinkThroughAllFourJacks) {
+	house.plug("eth1");
+	house.answers["eth1"] = dhcp();
+	house.now_.up = true;
+	house.boot();
+	house.run(90s);
+	for (const std::string next : {"lan2", "lan1", "lan3", "eth1"}) {
+		SCOPED_TRACE(next);
+		house.unplug(house.now_.wan);
+		house.plug(next);
+		house.answers = {{next, dhcp()}};
+		house.run(120s);
+		ASSERT_EQ(house.now_.wan, next);
+		EXPECT_EQ(status().state, State::Ok);
+	}
+	EXPECT_EQ(house.moves.size(), 4U);
+}
+
 TEST_F(WatcherTest, AWorkingWanIsLeftAlone) {
 	start_working();
 	house.plug("lan1");

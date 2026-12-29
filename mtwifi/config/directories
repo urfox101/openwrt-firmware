@@ -2,6 +2,6 @@
 kernel/linux kernel/gpio-button-hotplug kernel/leds-ws2812b
 mtk/drivers/conninfra mtk/drivers/warp mtk/drivers/mt_wifi mtk/drivers/wifi-profile
 mtk/applications/datconf mtk/applications/l1parser network/utils/iwinfo network/utils/iwinfo-ucode network/utils/wireless-tools
-mtk/applications/mtwifi-cfg-ucode mtk/applications/hnat-detect mtk/applications/mtk-smp
+network/config/netifd mtk/applications/mtwifi-cfg-ucode mtk/applications/hnat-detect mtk/applications/mtk-smp
 mtk/applications/mtkhqos_util mtk/applications/switch mtk/applications/mii_mgr
 own/meshd own/wan-detect own/appguard

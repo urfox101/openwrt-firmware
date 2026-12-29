@@ -18,6 +18,8 @@ modules=$(list modules)
 programs=$(list programs)
 dirs=$(list directories)
 
+driver_settings=$(sed -n '/^CONFIG_/p; /^# CONFIG_.* is not set$/p' "$here/config/driver" "$here/config/driver-$device")
+
 cd "$src"
 jobs=$(nproc)
 # Goes on after an error, so one run shows all of them. The log is only printed when something is wrong.
@@ -41,7 +43,7 @@ rm -f .config
 	echo "CONFIG_CCACHE_DIR=\"${CCACHE_DIR:-}\""
 	# Decides by the content of files and not by their time whether the tools from the cache are current.
 	echo "CONFIG_AUTOREMOVE=y"
-	sed '/^#/d' "$here/config/driver" "$here/config/driver-$device"
+	printf '%s\n' "$driver_settings"
 	for p in $modules $programs; do echo "CONFIG_PACKAGE_$p=m"; done
 } >> .config
 make defconfig
@@ -49,9 +51,21 @@ missing=0 failed=0
 for p in $modules $programs; do
 	grep -Eq "^CONFIG_PACKAGE_$p=[my]" .config || { echo "::error::$p cannot be selected"; missing=1; }
 done
-for o in $(sed '/^#/d' "$here/config/driver" "$here/config/driver-$device"); do
+while IFS= read -r o; do
 	grep -qxF "$o" .config || { echo "::error::$o was not taken"; missing=1; }
-done
+done <<EOF
+$driver_settings
+EOF
+# Catch defaults enabled by Kconfig but missing from the board profile.
+driver_keys='CONFIG_(MTK_|CONNINFRA_|WARP_|WED_|(first|second|third)_card)'
+expected=$(printf '%s\n' "$driver_settings" | grep '^CONFIG_' | LC_ALL=C sort)
+actual=$(grep -E "^$driver_keys" .config | LC_ALL=C sort)
+if [ "$actual" != "$expected" ]; then
+	echo "::error::unexpected effective MediaTek driver options"
+	printf '%s\n' "$actual"
+	missing=1
+fi
+grep -E 'CONFIG_MTK_(DBDC_MODE|DEFAULT_5G_PROFILE|MULTI_PROFILE_SUPPORT|BAND_STEERING|MAC_REPEATER_SUPPORT|PCIE_ASPM_DYM_CTRL_SUPPORT|SNIFFER_RADIOTAP_SUPPORT)[ =]' .config
 for o in CCACHE AUTOREMOVE; do
 	grep -qx "CONFIG_$o=y" .config || { echo "::error::CONFIG_$o was not taken"; missing=1; }
 done
@@ -81,6 +95,7 @@ cp "$linux/Image" "$linux"/image-*.dtb "$out/kernel/"
 # The same as "kernel-bin | gzip", the recipe of both devices.
 gzip -9nc "$linux/Image" > "$out/kernel/$profile-kernel.bin"
 cp "$version/.config" "$out/kernel/config"
+grep -E "^(# )?$driver_keys" .config > "$out/kernel/mtwifi.config"
 cp staging_dir/target-*/kernel.version "$out/kernel/version"
 for p in $modules $programs; do
 	f=$(find bin -name "${p}-[0-9]*.apk" -o -name "${p}[0-9]*-[0-9]*.apk")

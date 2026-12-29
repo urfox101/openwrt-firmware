@@ -1,0 +1,137 @@
+--- a/mt_wifi/embedded/include/rtmp.h
++++ b/mt_wifi/embedded/include/rtmp.h
+@@ -2825,3 +2825,5 @@
+-	MT_RX_DENIED,
+-	MT_RX_DATA_8023,
+-	MT_RX_DATA_80211,
++	MT_RX_DENIED,
++	MT_RX_8023_DUP,
++	MT_RX_8023_AMSDU,
++	MT_RX_8023_OTHER,
++	MT_RX_DATA_80211,
+@@ -2830,3 +2832,15 @@
+-	MT_RX_WARP_DROP,
+-	MT_RX_REASONS
+-};
++	MT_RX_WARP_DROP,
++	/* Observations after WARP_DROP never enter either netdev total. */
++	MT_RX_8023_NODATA,
++	MT_RX_REASONS
++};
++
++/* ieee_802_3_data_rx: positive consumes the packet, zero is an
++ * unspecified drop. Negative results identify AP drops for the caller
++ * which still owns and releases the packet exactly once.
++ */
++enum mt_8023_result {
++	MT_8023_DUP = -1,
++	MT_8023_AMSDU = -2,
++	MT_8023_NODATA = -3
++};
+--- a/mt_wifi/embedded/common/cmm_data.c
++++ b/mt_wifi/embedded/common/cmm_data.c
+@@ -7105,2 +7105,3 @@
+-{
+-	MAC_TABLE_ENTRY *pEntry = NULL;
++{
++	INT result = FALSE;
++	MAC_TABLE_ENTRY *pEntry = NULL;
+@@ -7123,2 +7124,3 @@
+-	if (ops->ieee_802_3_data_rx(pAd, wdev, pRxBlk, pEntry))
+-		return;
++	result = ops->ieee_802_3_data_rx(pAd, wdev, pRxBlk, pEntry);
++	if (result > 0)
++		return;
+@@ -7129,6 +7131,18 @@
+-	if (pFmeCtrl && pFmeCtrl->FrDs == 0 && pRxInfo->U2M)
+-		mt_rx_account(pAd, pRxBlk, pEntry ? MT_RX_DATA_8023 :
+-			      (denied ? MT_RX_DENIED : MT_RX_NO_PEER));
+-#ifdef TXRX_STAT_SUPPORT
+-	if (pEntry && IS_ENTRY_CLIENT(pEntry) && (pEntry->Sst == SST_ASSOC)) {
+-		INC_COUNTER64(pEntry->pMbss->stat_bss.RxPacketDroppedCount);
++	if (pFmeCtrl && pFmeCtrl->FrDs == 0 && pRxInfo->U2M) {
++		enum mt_rx_reason reason;
++
++		if (!pEntry)
++			reason = denied ? MT_RX_DENIED : MT_RX_NO_PEER;
++		else if (result == MT_8023_DUP)
++			reason = MT_RX_8023_DUP;
++		else if (result == MT_8023_AMSDU)
++			reason = MT_RX_8023_AMSDU;
++		else if (result == MT_8023_NODATA)
++			reason = MT_RX_8023_NODATA;
++		else
++			reason = MT_RX_8023_OTHER;
++		mt_rx_account(pAd, pRxBlk, reason);
++	}
++#ifdef TXRX_STAT_SUPPORT
++	if (result != MT_8023_NODATA && pEntry && IS_ENTRY_CLIENT(pEntry) && (pEntry->Sst == SST_ASSOC)) {
++		INC_COUNTER64(pEntry->pMbss->stat_bss.RxPacketDroppedCount);
+--- a/mt_wifi/embedded/ap/ap_cfg.c
++++ b/mt_wifi/embedded/ap/ap_cfg.c
+@@ -3509,3 +3509,3 @@
+-	BSS_STRUCT *bss;
+-	char msg[512];
+-	int len;
++	BSS_STRUCT *bss;
++	char msg[640];
++	int len;
+@@ -3531,3 +3531,3 @@
+-		n[i] = atomic_long_read(&bss->rx_fail[i]);
+-		if (i != MT_RX_WARP_DROP)
+-			total += n[i];
++		n[i] = atomic_long_read(&bss->rx_fail[i]);
++		if (i <= MT_RX_WARP_ERR)
++			total += n[i];
+@@ -3538,5 +3538,7 @@
+-		"warp_drop=%lu band_unmapped=%lu band_ambiguous=%lu "
+-		"band_icv=%lu band_mic=%lu invalid_band=%lu\n",
+-		band, (unsigned int)wdev->OmacIdx, total,
+-		n[MT_RX_NO_PEER], n[MT_RX_DENIED], n[MT_RX_DATA_8023],
+-		n[MT_RX_DATA_80211], n[MT_RX_CIPHER], n[MT_RX_WARP_ERR],
++		"warp_drop=%lu band_unmapped=%lu band_ambiguous=%lu "
++		"band_icv=%lu band_mic=%lu invalid_band=%lu\n"
++		"dup_8023=%lu invalid_amsdu_8023=%lu other_8023=%lu nodata_8023=%lu\n",
++		band, (unsigned int)wdev->OmacIdx, total,
++		n[MT_RX_NO_PEER], n[MT_RX_DENIED],
++		n[MT_RX_8023_DUP] + n[MT_RX_8023_AMSDU] + n[MT_RX_8023_OTHER],
++		n[MT_RX_DATA_80211], n[MT_RX_CIPHER], n[MT_RX_WARP_ERR],
+@@ -3544,3 +3546,4 @@
+-		(ULONG)atomic_long_read(&s->ambiguous), (ULONG)atomic_long_read(&s->icv),
+-		(ULONG)atomic_long_read(&s->mic), (ULONG)atomic_long_read(&ad->ApCfg.rx_invalid_band));
+-	if (os_snprintf_error(sizeof(msg), len) ||
++		(ULONG)atomic_long_read(&s->ambiguous), (ULONG)atomic_long_read(&s->icv),
++		(ULONG)atomic_long_read(&s->mic), (ULONG)atomic_long_read(&ad->ApCfg.rx_invalid_band),
++		n[MT_RX_8023_DUP], n[MT_RX_8023_AMSDU], n[MT_RX_8023_OTHER], n[MT_RX_8023_NODATA]);
++	if (os_snprintf_error(sizeof(msg), len) ||
+--- a/mt_wifi/embedded/ap/ap_data.c
++++ b/mt_wifi/embedded/ap/ap_data.c
+@@ -4406,4 +4406,4 @@
+-	if (rx_chk_duplicate_frame(pAd, pRxBlk, wdev) == NDIS_STATUS_FAILURE) {
+-		MTWF_DBG(pAd, DBG_CAT_RX, DBG_SUBCAT_ALL, DBG_LVL_INFO, "duplicate frame drop it!\n");
+-		return FALSE;
+-	}
++	if (rx_chk_duplicate_frame(pAd, pRxBlk, wdev) == NDIS_STATUS_FAILURE) {
++		MTWF_DBG(pAd, DBG_CAT_RX, DBG_SUBCAT_ALL, DBG_LVL_INFO, "duplicate frame drop it!\n");
++		return MT_8023_DUP;
++	}
+@@ -4411,5 +4411,5 @@
+-	if (rx_chk_amsdu_invalid_frame(pAd, pRxBlk, wdev) == NDIS_STATUS_FAILURE) {
+-		MTWF_DBG(pAd, DBG_CAT_RX, DBG_SUBCAT_ALL, DBG_LVL_INFO,
+-			"invalid amsdu frame drop it!\n");
+-		return FALSE;
+-	}
++	if (rx_chk_amsdu_invalid_frame(pAd, pRxBlk, wdev) == NDIS_STATUS_FAILURE) {
++		MTWF_DBG(pAd, DBG_CAT_RX, DBG_SUBCAT_ALL, DBG_LVL_INFO,
++			"invalid amsdu frame drop it!\n");
++		return MT_8023_AMSDU;
++	}
+@@ -4417,4 +4417,4 @@
+-	if (((FRAME_CONTROL *)pRxBlk->FC)->SubType & 0x04) { /* bit 2 : no DATA */
+-		MTWF_DBG(pAd, DBG_CAT_RX, DBG_SUBCAT_ALL, DBG_LVL_DEBUG, "Null/QosNull frame!\n");
+-		return FALSE;
+-	}
++	if (((FRAME_CONTROL *)pRxBlk->FC)->SubType & 0x04) { /* bit 2 : no DATA */
++		MTWF_DBG(pAd, DBG_CAT_RX, DBG_SUBCAT_ALL, DBG_LVL_DEBUG, "Null/QosNull frame!\n");
++		return MT_8023_NODATA;
++	}

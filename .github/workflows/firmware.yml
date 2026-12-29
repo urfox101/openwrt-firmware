@@ -3,6 +3,10 @@ name: Firmware
 on:
   workflow_dispatch:
     inputs:
+      ap2_probe:
+        description: Only test netifd on the archived EA0326GMP 9247e23 image
+        type: boolean
+        default: false
       version:
         description: Try another OpenWrt release (empty = the one in VERSION)
         default: ''
@@ -18,8 +22,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  probe:
+    if: inputs.ap2_probe == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ea0326gmp-mtwifi-9247e2358287686c262558cd0d45a447f2bf144c
+          run-id: 52455138241
+          github-token: ${{ github.token }}
+          path: image
+      - name: Compare the four netifd startup cases under QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user-static binfmt-support squashfs-tools device-tree-compiler
+          sudo update-binfmts --enable qemu-aarch64
+          cat /proc/sys/fs/binfmt_misc/qemu-aarch64
+          qemu-aarch64-static --version
+          sudo unshare --net --mount --pid --fork --mount-proc python3 -u tests/ap2-netifd.py image --archived
+
   # Within two minutes: do our patches still fit, are the pages and scripts sound?
   check:
+    if: inputs.ap2_probe != true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -49,6 +80,12 @@ jobs:
           cmake -S mtwifi/files/package/own/appguard -B /tmp/appguard -DAPPGUARD_SANITIZE=ON -DAPPGUARD_WERROR=ON
           cmake --build /tmp/appguard -j 4
           ctest --test-dir /tmp/appguard --output-on-failure
+
+      - name: Test automatic WAN selection
+        run: |
+          cmake -S mtwifi/files/package/own/wan-detect -B /tmp/wan-detect -DWANDETECT_WERROR=ON
+          cmake --build /tmp/wan-detect -j 4
+          ctest --test-dir /tmp/wan-detect --no-tests=error --output-on-failure
 
       - name: Patches of the source tree
         run: |
@@ -125,6 +162,10 @@ jobs:
         run: |
           [ ! -d openwrt/staging_dir/host/stamp ] || (cd openwrt && ./scripts/ext-tools.sh --refresh)
           sh mtwifi/build-kernel.sh openwrt ${{ matrix.device }} "$(echo "$PWD"/toolchain/toolchain-*)" kernel-out
+
+      - name: Test MTK RX attribution and counters
+        if: steps.finished.outputs.cache-hit != 'true'
+        run: python3 tests/mtwifi-rx.py openwrt/dl/mt79xx_20250408-705eb4.tar.xz
 
       - id: state
         if: always() && steps.finished.outputs.cache-hit != 'true'
@@ -205,6 +246,15 @@ jobs:
       - name: Build
         run: sh build.sh ${{ matrix.device }} ${{ matrix.variant }} ib out
 
+      - name: Check netifd registration and wireless handlers under QEMU
+        if: matrix.variant == 'mtwifi'
+        timeout-minutes: 5
+        run: |
+          sudo apt-get install -y --no-install-recommends binfmt-support squashfs-tools device-tree-compiler
+          sudo update-binfmts --enable qemu-aarch64
+          (cd out && sha256sum -c SHA256SUMS)
+          sudo unshare --net --mount --pid --fork --mount-proc python3 -u tests/ap2-netifd.py out --qemu
+
       - name: Test the programs of the image itself
         run: sh tests/image.sh "$(echo "$PWD"/ib/build_dir/target-*/root-mediatek)" ${{ matrix.device }} ${{ matrix.variant }}
 
@@ -213,3 +263,26 @@ jobs:
           name: ${{ matrix.device }}-${{ matrix.variant }}-${{ github.sha }}
           path: out/
           if-no-files-found: error
+
+  netifd:
+    needs: image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [ ea0326gmp, re-cp-03 ]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.device }}-mtwifi-${{ github.sha }}
+          path: image
+      - name: Verify the finished image and query netifd on native ARM64
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends squashfs-tools device-tree-compiler
+          (cd image && sha256sum -c SHA256SUMS)
+          sudo unshare --net --mount --pid --fork --mount-proc python3 -u tests/ap2-netifd.py image
