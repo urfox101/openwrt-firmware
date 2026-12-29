@@ -163,6 +163,10 @@ jobs:
           [ ! -d openwrt/staging_dir/host/stamp ] || (cd openwrt && ./scripts/ext-tools.sh --refresh)
           sh mtwifi/build-kernel.sh openwrt ${{ matrix.device }} "$(echo "$PWD"/toolchain/toolchain-*)" kernel-out
 
+      - name: Test MTK RX attribution and counters
+        if: steps.finished.outputs.cache-hit != 'true'
+        run: python3 tests/mtwifi-rx.py openwrt/dl/mt79xx_20250408-705eb4.tar.xz
+
       - id: state
         if: always() && steps.finished.outputs.cache-hit != 'true'
         run: '[ ! -e openwrt/.tools-ready ] || echo tools=ready >> "$GITHUB_OUTPUT"'

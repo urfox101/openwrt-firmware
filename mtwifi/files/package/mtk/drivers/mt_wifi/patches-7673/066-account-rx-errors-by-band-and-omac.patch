@@ -1,0 +1,296 @@
+--- a/mt_wifi/embedded/include/rtmp.h
++++ b/mt_wifi/embedded/include/rtmp.h
+@@ -2820 +2820,22 @@
+-typedef struct _BSS_STRUCT {
++/* Software drops count once towards both totals. WARP supplies two
++ * independent deltas. Derive the totals rather than racing a shared ++.
++ */
++enum mt_rx_reason {
++	MT_RX_NO_PEER,
++	MT_RX_DENIED,
++	MT_RX_DATA_8023,
++	MT_RX_DATA_80211,
++	MT_RX_CIPHER,
++	MT_RX_WARP_ERR,
++	MT_RX_WARP_DROP,
++	MT_RX_REASONS
++};
++
++struct mt_rx_band_stats {
++	atomic_long_t unmapped;
++	atomic_long_t ambiguous;
++	atomic_long_t icv;
++	atomic_long_t mic;
++};
++
++typedef struct _BSS_STRUCT {
+@@ -2918,2 +2939 @@
+-	ULONG RxErrorCount;
+-	ULONG RxDropCount;
++	atomic_long_t rx_fail[MT_RX_REASONS];
+@@ -3104 +3124,11 @@
+-
++
++static inline ULONG mt_rx_total(const BSS_STRUCT *bss, enum mt_rx_reason warp)
++{
++	ULONG total = atomic_long_read(&bss->rx_fail[warp]);
++	int i;
++
++	for (i = 0; i < MT_RX_WARP_ERR; i++)
++		total += atomic_long_read(&bss->rx_fail[i]);
++	return total;
++}
++
+@@ -5593 +5623,3 @@
+-#ifdef DFS_ZEROWAIT_SUPPORT
++	struct mt_rx_band_stats rx_band[DBDC_BAND_NUM];
++	atomic_long_t rx_invalid_band;
++#ifdef DFS_ZEROWAIT_SUPPORT
+--- a/mt_wifi/embedded/common/cmm_data.c
++++ b/mt_wifi/embedded/common/cmm_data.c
+@@ -5149 +5149,45 @@
+-/*
++#ifdef CONFIG_AP_SUPPORT
++/* RXD carries an OMAC local to its band, not a software MBSSID slot.
++ * Inspect only on drops. Never guess a slot during interface transitions.
++ */
++static void mt_rx_account(RTMP_ADAPTER *ad, RX_BLK *rx, enum mt_rx_reason reason)
++{
++	unsigned int band = rx->band, omac = rx->bss_idx;
++	unsigned int i, count = READ_ONCE(ad->ApCfg.BssidNum);
++	struct mt_rx_band_stats *stats;
++	BSS_STRUCT *match = NULL;
++
++	if (band >= DBDC_BAND_NUM) {
++		atomic_long_inc(&ad->ApCfg.rx_invalid_band);
++		return;
++	}
++	stats = &ad->ApCfg.rx_band[band];
++	if (count > MAX_BEACON_NUM || omac == 0xf)
++		goto unmapped;
++
++	for (i = 0; i < count; i++) {
++		BSS_STRUCT *bss = &ad->ApCfg.MBSSID[i];
++		struct wifi_dev *wdev = &bss->wdev;
++
++		if (READ_ONCE(wdev->wdev_type) != WDEV_TYPE_AP ||
++		    !READ_ONCE(wdev->if_dev) || !READ_ONCE(wdev->DevInfo.WdevActive) ||
++		    READ_ONCE(wdev->DevInfo.BandIdx) != band ||
++		    READ_ONCE(wdev->OmacIdx) != omac ||
++		    READ_ONCE(wdev->DevInfo.OwnMacIdx) != omac)
++			continue;
++		if (match) {
++			atomic_long_inc(&stats->ambiguous);
++			return;
++		}
++		match = bss;
++	}
++	if (match) {
++		atomic_long_inc(&match->rx_fail[reason]);
++		return;
++	}
++unmapped:
++	atomic_long_inc(&stats->unmapped);
++}
++#endif
++
++/*
+@@ -5188 +5232,5 @@
+-#ifdef WIFI_DIAG
++#ifdef CONFIG_AP_SUPPORT
++			if (pRxBlk->band < DBDC_BAND_NUM)
++				atomic_long_inc(&pAd->ApCfg.rx_band[pRxBlk->band].icv);
++#endif
++#ifdef WIFI_DIAG
+@@ -5408 +5456,5 @@
+-#ifdef OUI_CHECK_SUPPORT
++#ifdef CONFIG_AP_SUPPORT
++			if (pRxBlk->band < DBDC_BAND_NUM)
++				atomic_long_inc(&pAd->ApCfg.rx_band[pRxBlk->band].mic);
++#endif
++#ifdef OUI_CHECK_SUPPORT
+@@ -5619,9 +5671,2 @@
+-			/* Increase received error packet counter per BSS */
+-			if (FC->FrDs == 0 &&
+-				pRxInfo->U2M &&
+-				pRxBlk->bss_idx < pAd->ApCfg.BssidNum) {
+-				BSS_STRUCT *pMbss = &pAd->ApCfg.MBSSID[pRxBlk->bss_idx];
+-
+-				pMbss->RxDropCount++;
+-				pMbss->RxErrorCount++;
+-			}
++			if (FC && FC->FrDs == 0 && pRxInfo->U2M)
++				mt_rx_account(pAd, pRxBlk, MT_RX_CIPHER);
+@@ -6822 +6867,2 @@
+-static MAC_TABLE_ENTRY *check_rx_pkt_allowed(RTMP_ADAPTER *pAd, RX_BLK *rx_blk)
++static MAC_TABLE_ENTRY *check_rx_pkt_allowed(RTMP_ADAPTER *pAd, RX_BLK *rx_blk,
++					    BOOLEAN *denied)
+@@ -7004 +7050,2 @@
+-				MTWF_DBG(pAd, DBG_CAT_RX, DBG_SUBCAT_ALL, DBG_LVL_INFO,
++				*denied = TRUE;
++				MTWF_DBG(pAd, DBG_CAT_RX, DBG_SUBCAT_ALL, DBG_LVL_INFO,
+@@ -7066 +7113,2 @@
+-
++	BOOLEAN denied = FALSE;
++
+@@ -7067 +7115 @@
+-	pEntry = check_rx_pkt_allowed(pAd, pRxBlk);
++	pEntry = check_rx_pkt_allowed(pAd, pRxBlk, &denied);
+@@ -7081,7 +7129,3 @@
+-	/* Increase received error packet counter per BSS */
+-	if (pFmeCtrl->FrDs == 0 &&
+-		pRxInfo->U2M &&
+-		pRxBlk->bss_idx < pAd->ApCfg.BssidNum) {
+-		pAd->ApCfg.MBSSID[pRxBlk->bss_idx].RxDropCount++;
+-		pAd->ApCfg.MBSSID[pRxBlk->bss_idx].RxErrorCount++;
+-	}
++	if (pFmeCtrl && pFmeCtrl->FrDs == 0 && pRxInfo->U2M)
++		mt_rx_account(pAd, pRxBlk, pEntry ? MT_RX_DATA_8023 :
++			      (denied ? MT_RX_DENIED : MT_RX_NO_PEER));
+@@ -7116 +7160,2 @@
+-
++	BOOLEAN denied = FALSE;
++
+@@ -7117 +7162 @@
+-	pEntry = check_rx_pkt_allowed(pAd, pRxBlk);
++	pEntry = check_rx_pkt_allowed(pAd, pRxBlk, &denied);
+@@ -7131,8 +7176,4 @@
+-	/* Increase received error packet counter per BSS */
+-	if (pFmeCtrl->FrDs == 0 &&
+-		pRxInfo->U2M &&
+-		(pRxBlk->bss_idx < pAd->ApCfg.BssidNum) &&
+-		!(pFmeCtrl->SubType & 0x04)) {
+-		pAd->ApCfg.MBSSID[pRxBlk->bss_idx].RxDropCount++;
+-		pAd->ApCfg.MBSSID[pRxBlk->bss_idx].RxErrorCount++;
+-	}
++	if (pFmeCtrl && pFmeCtrl->FrDs == 0 && pRxInfo->U2M &&
++	    !(pFmeCtrl->SubType & 0x04))
++		mt_rx_account(pAd, pRxBlk, pEntry ? MT_RX_DATA_80211 :
++			      (denied ? MT_RX_DENIED : MT_RX_NO_PEER));
+--- a/mt_wifi/embedded/plug_in/warp_proxy/warp_proxy.c
++++ b/mt_wifi/embedded/plug_in/warp_proxy/warp_proxy.c
+@@ -429,2 +429,4 @@
+-		pEntry->pMbss->RxDropCount += r_cnt->rx_drop_cnt;
+-		pEntry->pMbss->RxErrorCount += r_cnt->rx_err_cnt;
++		if (r_cnt->rx_drop_cnt)
++			atomic_long_add(r_cnt->rx_drop_cnt, &pEntry->pMbss->rx_fail[MT_RX_WARP_DROP]);
++		if (r_cnt->rx_err_cnt)
++			atomic_long_add(r_cnt->rx_err_cnt, &pEntry->pMbss->rx_fail[MT_RX_WARP_ERR]);
+--- a/mt_wifi/embedded/common/cmm_cfg.c
++++ b/mt_wifi/embedded/common/cmm_cfg.c
+@@ -1630 +1630 @@
+-				pStats->rx_errors = pAd->ApCfg.MBSSID[index].RxErrorCount;
++				pStats->rx_errors = mt_rx_total(&pAd->ApCfg.MBSSID[index], MT_RX_WARP_ERR);
+--- a/mt_wifi/os/linux/ap_ioctl.c
++++ b/mt_wifi/os/linux/ap_ioctl.c
+@@ -1003 +1003 @@
+-		RTMP_AP_IoctlHandle(pAd, wrq, CMD_RTPRIV_IOCTL_RX_STATISTICS, 0, NULL, 0);
++		Status = RTMP_AP_IoctlHandle(pAd, wrq, CMD_RTPRIV_IOCTL_RX_STATISTICS, 0, NULL, 0);
+--- a/mt_wifi/os/linux/rt_main_dev.c
++++ b/mt_wifi/os/linux/rt_main_dev.c
+@@ -877 +877,2 @@
+-		pStats = (struct net_device_stats *)(pDrvStats->pStats);
++		/* Concurrent reads on different netdevs must not share ad->stats. */
++		pStats = &net_dev->stats;
+--- a/mt_wifi/embedded/common/cmm_info.c
++++ b/mt_wifi/embedded/common/cmm_info.c
+@@ -7670 +7670 @@
+-		snprintf(msg + strlen(msg), TotalLen - strlen(msg), "errorsRx = %ld\n", pMbss->RxErrorCount);
++		snprintf(msg + strlen(msg), TotalLen - strlen(msg), "errorsRx = %ld\n", mt_rx_total(pMbss, MT_RX_WARP_ERR));
+@@ -7672 +7672 @@
+-		snprintf(msg + strlen(msg), TotalLen - strlen(msg), "discardPktsRx = %ld\n", pMbss->RxDropCount);
++		snprintf(msg + strlen(msg), TotalLen - strlen(msg), "discardPktsRx = %ld\n", mt_rx_total(pMbss, MT_RX_WARP_DROP));
+--- a/mt_wifi/embedded/ap/ap_cfg.c
++++ b/mt_wifi/embedded/ap/ap_cfg.c
+@@ -3502 +3502,52 @@
+-/**
++/* iwpriv <ap> rx errors. Do not mix band observations into netdev totals. */
++static INT mt_show_rx_errors(RTMP_ADAPTER *ad, RTMP_STRING *arg, RTMP_IOCTL_INPUT_STRUCT *wrq)
++{
++	struct wifi_dev *wdev;
++	struct mt_rx_band_stats *s;
++	unsigned int i, band, count = READ_ONCE(ad->ApCfg.BssidNum);
++	ULONG n[MT_RX_REASONS], total = 0;
++	BSS_STRUCT *bss;
++	char msg[512];
++	int len;
++
++	/* ap_ioctl copies the actual netdev name into this request. */
++	if (arg || count > MAX_BEACON_NUM)
++		return FALSE;
++	for (i = 0; i < count; i++) {
++		wdev = &ad->ApCfg.MBSSID[i].wdev;
++		if (wdev->wdev_type == WDEV_TYPE_AP && wdev->if_dev &&
++		    !strncmp(wrq->ifr_ifrn.ifrn_name, wdev->if_dev->name, IFNAMSIZ))
++			break;
++	}
++	if (i == count)
++		return FALSE;
++	bss = &ad->ApCfg.MBSSID[i];
++	wdev = &bss->wdev;
++	band = READ_ONCE(wdev->DevInfo.BandIdx);
++	if (band >= DBDC_BAND_NUM || !READ_ONCE(wdev->DevInfo.WdevActive))
++		return FALSE;
++	s = &ad->ApCfg.rx_band[band];
++	for (i = 0; i < MT_RX_REASONS; i++) {
++		n[i] = atomic_long_read(&bss->rx_fail[i]);
++		if (i != MT_RX_WARP_DROP)
++			total += n[i];
++	}
++	len = snprintf(msg, sizeof(msg),
++		"band=%u omac=%u rx_errors=%lu\n"
++		"no_peer=%lu denied=%lu data_8023=%lu data_80211=%lu cipher=%lu warp_err=%lu\n"
++		"warp_drop=%lu band_unmapped=%lu band_ambiguous=%lu "
++		"band_icv=%lu band_mic=%lu invalid_band=%lu\n",
++		band, (unsigned int)wdev->OmacIdx, total,
++		n[MT_RX_NO_PEER], n[MT_RX_DENIED], n[MT_RX_DATA_8023],
++		n[MT_RX_DATA_80211], n[MT_RX_CIPHER], n[MT_RX_WARP_ERR],
++		n[MT_RX_WARP_DROP], (ULONG)atomic_long_read(&s->unmapped),
++		(ULONG)atomic_long_read(&s->ambiguous), (ULONG)atomic_long_read(&s->icv),
++		(ULONG)atomic_long_read(&s->mic), (ULONG)atomic_long_read(&ad->ApCfg.rx_invalid_band));
++	if (os_snprintf_error(sizeof(msg), len) ||
++	    copy_to_user(wrq->u.data.pointer, msg, len + 1))
++		return FALSE;
++	wrq->u.data.length = len + 1;
++	return TRUE;
++}
++
++/**
+@@ -3511 +3562,2 @@
+-} *PRTMP_PRIVATE_RX_PROC, RTMP_PRIVATE_RX_SUPPORT_PROC[] = {
++} RTMP_PRIVATE_RX_SUPPORT_PROC[] = {
++	{"errors",        mt_show_rx_errors},
+@@ -9701,2 +9753,2 @@
+-	pStat->ErrorsReceived =  pMbss->RxErrorCount;
+-	pStat->DiscardPacketsReceived =  pMbss->RxDropCount;
++	pStat->ErrorsReceived = mt_rx_total(pMbss, MT_RX_WARP_ERR);
++	pStat->DiscardPacketsReceived = mt_rx_total(pMbss, MT_RX_WARP_DROP);
+@@ -11531,2 +11583,2 @@
+-		pMbssStat->RxErrorCount =  pMbss->RxErrorCount;
+-		pMbssStat->RxDropCount =  pMbss->RxDropCount;
++		pMbssStat->RxErrorCount = mt_rx_total(pMbss, MT_RX_WARP_ERR);
++		pMbssStat->RxDropCount = mt_rx_total(pMbss, MT_RX_WARP_DROP);
+@@ -17572,2 +17624,2 @@
+-	event.data.inf_stats.ErrorReceived = pAd->ApCfg.MBSSID[apidx].RxErrorCount;
+-	event.data.inf_stats.DropPacketsReceived = pAd->ApCfg.MBSSID[apidx].RxDropCount;
++	event.data.inf_stats.ErrorReceived = mt_rx_total(&pAd->ApCfg.MBSSID[apidx], MT_RX_WARP_ERR);
++	event.data.inf_stats.DropPacketsReceived = mt_rx_total(&pAd->ApCfg.MBSSID[apidx], MT_RX_WARP_DROP);
+@@ -17645,2 +17697,2 @@
+-			MTWF_PRINT("Error Packets Received = %ld\n", (ULONG)pAd->ApCfg.MBSSID[apidx].RxErrorCount);
+-			MTWF_PRINT("Drop Received Packets = %ld\n", (ULONG)pAd->ApCfg.MBSSID[apidx].RxDropCount);
++			MTWF_PRINT("Error Packets Received = %ld\n", (ULONG)mt_rx_total(&pAd->ApCfg.MBSSID[apidx], MT_RX_WARP_ERR));
++			MTWF_PRINT("Drop Received Packets = %ld\n", (ULONG)mt_rx_total(&pAd->ApCfg.MBSSID[apidx], MT_RX_WARP_DROP));
+@@ -19340 +19392,2 @@
+-	RTMP_STRING *this_char, *value = NULL;
++	typeof(&RTMP_PRIVATE_RX_SUPPORT_PROC[0]) proc;
++	RTMP_STRING *this_char, *value = NULL;
+@@ -19369,3 +19422,3 @@
+-	for (PRTMP_PRIVATE_RX_PROC = RTMP_PRIVATE_RX_SUPPORT_PROC; PRTMP_PRIVATE_RX_PROC->name; PRTMP_PRIVATE_RX_PROC++) {
+-		if (!strcmp(this_char, PRTMP_PRIVATE_RX_PROC->name)) {
+-			if (!PRTMP_PRIVATE_RX_PROC->rx_proc(pAd, value, wrq)) {
++	for (proc = RTMP_PRIVATE_RX_SUPPORT_PROC; proc->name; proc++) {
++		if (!strcmp(this_char, proc->name)) {
++			if (!proc->rx_proc(pAd, value, wrq)) {
+@@ -19380 +19433 @@
+-	if (PRTMP_PRIVATE_RX_PROC->name == NULL) {
++	if (proc->name == NULL) {
