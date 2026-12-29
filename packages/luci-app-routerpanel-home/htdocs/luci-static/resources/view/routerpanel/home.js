@@ -23,7 +23,6 @@ const isPrivate = ip => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9
 
 /* An IPv6 address turned into a name says nothing. */
 const named = n => n && !/^[0-9a-f]*(-[0-9a-f]*){3,}(\.|$)/i.test(n) ? n.replace(/\.lan$/, '') : null;
-const portName = n => /^lan\d+$/.test(n) ? n.toUpperCase().replace('LAN', 'LAN ') : n === 'eth1' ? '2.5G 孔' : n;
 
 /* Guessed from the name only, it just makes the list easier to read. */
 function glyphFor(name) {
@@ -51,6 +50,14 @@ return view.extend({
 
 	load() {
 		return Promise.all([ callHome(), callTraffic(this.range), L.resolveDefault(callHints(), {}), callBoard(), L.resolveDefault(uci.load('turboacc'), null) ]);
+	},
+
+	portName(n) {
+		if (n === 'eth1') {
+			if (this.boardName === 'nokia,ea0326gmp') return 'WAN 孔';
+			if (this.boardName === 'jdcloud,re-cp-03') return '2.5G 孔';
+		}
+		return /^lan\d+$/.test(n) ? 'LAN ' + n.slice(3) : n;
 	},
 
 	title(d) {
@@ -88,7 +95,7 @@ return view.extend({
 		const speed = (tone, glyph, label, v) => {
 			const [ n, unit ] = bits(v).split(' ');
 			return h('section', { 'class': `hm-card hm-number is-${tone}` }, h('h3', {}, g(glyph), label), h('p', {}, h('strong', {}, n), ` ${unit}`),
-				h('small', {}, s.routed ? '目前的外網速率' : s.dev ? `目前通過 ${s.dev} 的速率` : '找不到往主路由器的網路孔'));
+				h('small', {}, s.routed ? '目前的外網速率' : s.dev ? `目前通過 ${this.portName(s.dev)} 的速率` : '找不到往主路由器的網路孔'));
 		};
 		const used = s.flows.count / (s.flows.max || 1) * 100;
 		this.numbers.replaceChildren(speed('down', 'down', '下載速率', s.rates[0]), speed('up', 'up', '上傳速率', s.rates[1]));
@@ -211,7 +218,7 @@ return view.extend({
 		this.onlineBox.querySelectorAll('button').forEach((b, i) => { b.lastChild.textContent = `${i ? '離線' : '在線'} ${groups[i].length}`; });
 		this.periodBox.hidden = !usage;
 		const list = groups[this.online ? 0 : 1].sort((a, b) => sum(b[this.period]) - sum(a[this.period]) || (b.signal || -200) - (a.signal || -200) || this.title(a).localeCompare(this.title(b)));
-		const via = d => d.band ? [ g('wifi'), h('span', {}, rp.bandName(d.band), d.node ? h('small', {}, d.node) : null) ] : d.port ? [ g('tree'), h('span', {}, '有線', h('small', {}, portName(d.port))) ] : '—';
+		const via = d => d.band ? [ g('wifi'), h('span', {}, rp.bandName(d.band), d.node ? h('small', {}, d.node) : null) ] : d.port ? [ g('tree'), h('span', {}, '有線', h('small', {}, this.portName(d.port))) ] : '—';
 		const speed = (d, k, tone) => h('td', { 'class': `hm-speed hm-${tone}` }, this.spark(d[k], tone), bits(d[k][d[k].length - 1] || 0));
 		const ago = t => t ? `${rp.duration(Math.max(s.time - t, 60))}前` : '未知';
 		this.table.replaceChildren(h('thead', {}, h('tr', {}, [ '裝置', '連接方式', ...(this.online ? usage ? [ '下載', '上傳' ] : [ '訊號' ] : [ '最後出現' ]), ...(usage ? [ this.period === 'today' ? '今日流量' : '本月流量' ] : []) ].map(t => h('th', {}, t)))),
@@ -273,7 +280,7 @@ return view.extend({
 		const speed = v => v >= 1000 ? `${v / 1000}G` : `${v}M`;
 		this.portCount.textContent = `已連接 ${ports.filter(p => p.up).length} / ${ports.length}`;
 		const port = (cls, glyph, name, note, mark) => h('li', { 'class': cls }, h('i', {}, g(glyph), mark ? h('em', {}, mark) : null), h('b', {}, name), h('span', {}, note));
-		this.ports.replaceChildren(...ports.map(p => port(!p.up ? '' : p.speed < 1000 ? 'is-wait' : 'is-good', 'jack', portName(p.name),
+		this.ports.replaceChildren(...ports.map(p => port(!p.up ? '' : p.speed < 1000 ? 'is-wait' : 'is-good', 'jack', this.portName(p.name),
 				p.up ? speed(p.speed) : '未連接', p.wan ? '外網' : p.uplink ? '上層' : null)),
 			...s.usb.devices.map(d => port('is-good hm-usb', 'usb', d.name, d.speed >= 5000 ? 'USB 3' : 'USB 2')));
 	},
@@ -298,6 +305,7 @@ return view.extend({
 	},
 
 	render([ s, traffic, hints, board ]) {
+		this.boardName = board.board_name;
 		this.s = s; this.hints = hints; this.setTraffic(traffic);
 		const button = (cls, glyph, text, click) => h('button', { 'type': 'button', 'class': `hm-btn ${cls}`, 'click': click }, glyph ? g(glyph) : null, text);
 		this.banner = h('div', { 'role': 'status' });
