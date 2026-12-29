@@ -28,7 +28,7 @@ def eof_fix(data):
     return data
 
 
-def case(source, root, *, archived=None):
+def case(source, root, *, archived=None, rpc=False):
     shutil.copytree(source, root, symlinks=True,
                     ignore=lambda path, _: ["dev"] if Path(path) == source else [])
     script = root / "lib/netifd/wireless/mtwifi.sh"
@@ -90,9 +90,10 @@ def case(source, root, *, archived=None):
         print("OBJECTS", objects)
         if archived is None:
             assert daemon.poll() is None and lan and wireless, "netifd startup failed"
-            # The first request may queue behind initialization in this minimal
-            # chroot. Require a real response twice, with a short steady-state limit.
-            for limit in (30, 5):
+        # Run the RPC gate natively. Under qemu-user the daemon
+        # can block in recvmsg even after the ubus objects are registered.
+        if rpc:
+            for limit in (5, 5):
                 started = time.monotonic()
                 try:
                     status = json.loads(sp.check_output(
@@ -105,7 +106,6 @@ def case(source, root, *, archived=None):
                             proc = Path(f"/proc/{p.pid}")
                             print(p.pid, "waiting in", (proc / "wchan").read_text(),
                                   "syscall", (proc / "syscall").read_text().split()[0])
-                            print("descriptors", {x.name: os.readlink(x) for x in (proc / "fd").iterdir()})
                     raise
                 assert isinstance(status.get("up"), bool), status
                 print(f"LAN status RPC answered in {time.monotonic() - started:.3f}s")
@@ -131,9 +131,11 @@ def case(source, root, *, archived=None):
 def main():
     if not __debug__:
         raise RuntimeError("Run without -O")
-    assert sys.argv[2:] in ([], ["--archived"])
-    archive = bool(sys.argv[2:])
-    assert os.getpid() == 1 and os.uname().machine == "x86_64"
+    assert sys.argv[2:] in ([], ["--archived"], ["--qemu"])
+    archive = sys.argv[2:] == ["--archived"]
+    native = not sys.argv[2:]
+    assert os.getpid() == 1 and os.uname().machine == ("aarch64" if native else "x86_64")
+    print("RUNNER", os.uname().machine, "native LAN RPC" if native else "QEMU registration")
     assert [name for _, name in socket.if_nameindex()] == ["lo"]
     image, = Path(sys.argv[1]).glob("*-sysupgrade.itb")
     digest = sha256(image.read_bytes()).hexdigest()
@@ -150,9 +152,9 @@ def main():
         src = Path(work) / "root"
         sp.run(["unsquashfs", "-no-progress", "-offset", str(offset), "-d", src, image], check=True)
         if not archive:
-            result = case(src, Path(work) / "candidate")
+            result = case(src, Path(work) / "candidate", rpc=native)
             assert all(result), result
-            print("PASS netifd startup and wireless handlers", digest)
+            print("PASS", "native netifd RPC" if native else "QEMU registration", "and wireless handlers", digest)
             return
         results = {}
         for eof, mode in [(False, False), (False, True), (True, False), (True, True)]:

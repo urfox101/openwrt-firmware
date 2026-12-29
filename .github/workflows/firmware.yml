@@ -236,14 +236,14 @@ jobs:
       - name: Build
         run: sh build.sh ${{ matrix.device }} ${{ matrix.variant }} ib out
 
-      - name: Start netifd from the finished mtwifi sysupgrade image
+      - name: Check netifd registration and wireless handlers under QEMU
         if: matrix.variant == 'mtwifi'
         timeout-minutes: 5
         run: |
           sudo apt-get install -y --no-install-recommends binfmt-support squashfs-tools device-tree-compiler
           sudo update-binfmts --enable qemu-aarch64
           (cd out && sha256sum -c SHA256SUMS)
-          sudo unshare --net --mount --pid --fork --mount-proc python3 -u tests/ap2-netifd.py out
+          sudo unshare --net --mount --pid --fork --mount-proc python3 -u tests/ap2-netifd.py out --qemu
 
       - name: Test the programs of the image itself
         run: sh tests/image.sh "$(echo "$PWD"/ib/build_dir/target-*/root-mediatek)" ${{ matrix.device }} ${{ matrix.variant }}
@@ -253,3 +253,26 @@ jobs:
           name: ${{ matrix.device }}-${{ matrix.variant }}-${{ github.sha }}
           path: out/
           if-no-files-found: error
+
+  netifd:
+    needs: image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [ ea0326gmp, re-cp-03 ]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.device }}-mtwifi-${{ github.sha }}
+          path: image
+      - name: Verify the finished image and query netifd on native ARM64
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends squashfs-tools device-tree-compiler
+          (cd image && sha256sum -c SHA256SUMS)
+          sudo unshare --net --mount --pid --fork --mount-proc python3 -u tests/ap2-netifd.py image
