@@ -3,6 +3,10 @@ name: Firmware
 on:
   workflow_dispatch:
     inputs:
+      ap2_probe:
+        description: Only test netifd on the archived EA0326GMP 9247e23 image
+        type: boolean
+        default: false
       version:
         description: Try another OpenWrt release (empty = the one in VERSION)
         default: ''
@@ -18,8 +22,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  probe:
+    if: inputs.ap2_probe == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ea0326gmp-mtwifi-9247e2358287686c262558cd0d45a447f2bf144c
+          run-id: 52455138241
+          github-token: ${{ github.token }}
+          path: image
+      - name: Compare the four netifd startup cases under QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user-static binfmt-support squashfs-tools
+          sudo update-binfmts --enable qemu-aarch64
+          cat /proc/sys/fs/binfmt_misc/qemu-aarch64
+          qemu-aarch64-static --version
+          sudo unshare --net --mount --pid --fork --mount-proc python3 -u tests/ap2-netifd.py image
+
   # Within two minutes: do our patches still fit, are the pages and scripts sound?
   check:
+    if: inputs.ap2_probe != true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
