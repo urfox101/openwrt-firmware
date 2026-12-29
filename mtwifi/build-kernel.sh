@@ -18,6 +18,8 @@ modules=$(list modules)
 programs=$(list programs)
 dirs=$(list directories)
 
+driver_settings=$(sed -n '/^CONFIG_/p; /^# CONFIG_.* is not set$/p' "$here/config/driver" "$here/config/driver-$device")
+
 cd "$src"
 jobs=$(nproc)
 # Goes on after an error, so one run shows all of them. The log is only printed when something is wrong.
@@ -41,7 +43,7 @@ rm -f .config
 	echo "CONFIG_CCACHE_DIR=\"${CCACHE_DIR:-}\""
 	# Decides by the content of files and not by their time whether the tools from the cache are current.
 	echo "CONFIG_AUTOREMOVE=y"
-	sed '/^#/d' "$here/config/driver" "$here/config/driver-$device"
+	printf '%s\n' "$driver_settings"
 	for p in $modules $programs; do echo "CONFIG_PACKAGE_$p=m"; done
 } >> .config
 make defconfig
@@ -49,9 +51,12 @@ missing=0 failed=0
 for p in $modules $programs; do
 	grep -Eq "^CONFIG_PACKAGE_$p=[my]" .config || { echo "::error::$p cannot be selected"; missing=1; }
 done
-for o in $(sed '/^#/d' "$here/config/driver" "$here/config/driver-$device"); do
+while IFS= read -r o; do
 	grep -qxF "$o" .config || { echo "::error::$o was not taken"; missing=1; }
-done
+done <<EOF
+$driver_settings
+EOF
+grep -E 'CONFIG_MTK_(DBDC_MODE|DEFAULT_5G_PROFILE|MULTI_PROFILE_SUPPORT)[ =]' .config
 for o in CCACHE AUTOREMOVE; do
 	grep -qx "CONFIG_$o=y" .config || { echo "::error::CONFIG_$o was not taken"; missing=1; }
 done

@@ -81,6 +81,12 @@ jobs:
           cmake --build /tmp/appguard -j 4
           ctest --test-dir /tmp/appguard --output-on-failure
 
+      - name: Test automatic WAN selection
+        run: |
+          cmake -S mtwifi/files/package/own/wan-detect -B /tmp/wan-detect -DWANDETECT_WERROR=ON
+          cmake --build /tmp/wan-detect -j 4
+          ctest --test-dir /tmp/wan-detect --no-tests=error --output-on-failure
+
       - name: Patches of the source tree
         run: |
           git clone -q --depth 1 -b "v${{ steps.version.outputs.version }}" https://github.com/openwrt/openwrt.git openwrt
