@@ -56,7 +56,16 @@ while IFS= read -r o; do
 done <<EOF
 $driver_settings
 EOF
-grep -E 'CONFIG_MTK_(DBDC_MODE|DEFAULT_5G_PROFILE|MULTI_PROFILE_SUPPORT)[ =]' .config
+# Catch defaults enabled by Kconfig but missing from the board profile.
+driver_keys='CONFIG_(MTK_|CONNINFRA_|WARP_|WED_|(first|second|third)_card)'
+expected=$(printf '%s\n' "$driver_settings" | grep '^CONFIG_' | LC_ALL=C sort)
+actual=$(grep -E "^$driver_keys" .config | LC_ALL=C sort)
+if [ "$actual" != "$expected" ]; then
+	echo "::error::unexpected effective MediaTek driver options"
+	printf '%s\n' "$actual"
+	missing=1
+fi
+grep -E 'CONFIG_MTK_(DBDC_MODE|DEFAULT_5G_PROFILE|MULTI_PROFILE_SUPPORT|BAND_STEERING|MAC_REPEATER_SUPPORT|PCIE_ASPM_DYM_CTRL_SUPPORT|SNIFFER_RADIOTAP_SUPPORT)[ =]' .config
 for o in CCACHE AUTOREMOVE; do
 	grep -qx "CONFIG_$o=y" .config || { echo "::error::CONFIG_$o was not taken"; missing=1; }
 done
@@ -86,6 +95,7 @@ cp "$linux/Image" "$linux"/image-*.dtb "$out/kernel/"
 # The same as "kernel-bin | gzip", the recipe of both devices.
 gzip -9nc "$linux/Image" > "$out/kernel/$profile-kernel.bin"
 cp "$version/.config" "$out/kernel/config"
+grep -E "^(# )?$driver_keys" .config > "$out/kernel/mtwifi.config"
 cp staging_dir/target-*/kernel.version "$out/kernel/version"
 for p in $modules $programs; do
 	f=$(find bin -name "${p}-[0-9]*.apk" -o -name "${p}[0-9]*-[0-9]*.apk")
