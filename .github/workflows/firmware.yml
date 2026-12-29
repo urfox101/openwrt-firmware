@@ -42,11 +42,11 @@ jobs:
       - name: Compare the four netifd startup cases under QEMU
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-user-static binfmt-support squashfs-tools
+          sudo apt-get install -y --no-install-recommends qemu-user-static binfmt-support squashfs-tools device-tree-compiler
           sudo update-binfmts --enable qemu-aarch64
           cat /proc/sys/fs/binfmt_misc/qemu-aarch64
           qemu-aarch64-static --version
-          sudo unshare --net --mount --pid --fork --mount-proc python3 -u tests/ap2-netifd.py image
+          sudo unshare --net --mount --pid --fork --mount-proc python3 -u tests/ap2-netifd.py image --archived
 
   # Within two minutes: do our patches still fit, are the pages and scripts sound?
   check:
@@ -235,6 +235,15 @@ jobs:
 
       - name: Build
         run: sh build.sh ${{ matrix.device }} ${{ matrix.variant }} ib out
+
+      - name: Start netifd from the finished mtwifi sysupgrade image
+        if: matrix.variant == 'mtwifi'
+        timeout-minutes: 5
+        run: |
+          sudo apt-get install -y --no-install-recommends binfmt-support squashfs-tools device-tree-compiler
+          sudo update-binfmts --enable qemu-aarch64
+          (cd out && sha256sum -c SHA256SUMS)
+          sudo unshare --net --mount --pid --fork --mount-proc python3 -u tests/ap2-netifd.py out
 
       - name: Test the programs of the image itself
         run: sh tests/image.sh "$(echo "$PWD"/ib/build_dir/target-*/root-mediatek)" ${{ matrix.device }} ${{ matrix.variant }}

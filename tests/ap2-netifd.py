@@ -1,4 +1,5 @@
-"""Exercise the exact 9247e23 rootfs. Only run in an isolated CI network namespace."""
+"""Boot netifd from a finished mtwifi FIT in an isolated CI network namespace."""
+import json
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -27,18 +28,27 @@ def eof_fix(data):
     return data
 
 
-def case(source, root, fix_eof, executable):
+def case(source, root, *, archived=None):
     shutil.copytree(source, root, symlinks=True,
                     ignore=lambda path, _: ["dev"] if Path(path) == source else [])
     script = root / "lib/netifd/wireless/mtwifi.sh"
     loader = root / "lib/netifd/utils.uc"
-    assert stat.S_IMODE(script.stat().st_mode) == 0o644
-    assert sha256(loader.read_bytes()).hexdigest() == ORIGINAL
-    if executable:
-        script.chmod(0o755)
-    if fix_eof:
-        loader.write_bytes(eof_fix(loader.read_bytes()))
-    print(f"CASE eof={fix_eof} executable={executable}", flush=True)
+    if archived is not None:
+        fix_eof, executable = archived
+        assert stat.S_IMODE(script.stat().st_mode) == 0o644
+        assert sha256(loader.read_bytes()).hexdigest() == ORIGINAL
+        if executable:
+            script.chmod(0o755)
+        if fix_eof:
+            loader.write_bytes(eof_fix(loader.read_bytes()))
+        print(f"CASE eof={fix_eof} executable={executable}", flush=True)
+    else:
+        # Never repair the scripts in a candidate image.
+        assert sha256(loader.read_bytes()).hexdigest() == IMMORTAL, "unexpected netifd loader"
+        for path in (script, root / "lib/wifi/mtwifi.sh", root / "lib/wifi/mtwifi.uc"):
+            mode = stat.S_IMODE(path.stat().st_mode)
+            print(path.relative_to(root), oct(mode))
+            assert mode == 0o755, path
     # No hardware, no saved settings, no physical links.
     (root / "etc/config/network").write_text(
         "config interface 'lan'\n\toption proto 'none'\n\toption device 'lo'\n")
@@ -78,11 +88,21 @@ def case(source, root, fix_eof, executable):
         wireless = "network.wireless" in objects
         print(f"DAEMON alive={daemon.poll() is None} cpu_s={cpu:.2f} lan={lan} wireless={wireless}")
         print("OBJECTS", objects)
+        if archived is None:
+            assert daemon.poll() is None and lan and wireless, "netifd startup failed"
+            # A daemon stuck before uloop_run() cannot answer this request.
+            status = json.loads(sp.check_output(
+                cmd + ["/bin/ubus", "call", "network.interface.lan", "status"], timeout=5))
+            assert isinstance(status.get("up"), bool), status
+            print("LAN status RPC answered")
         try:
             probe = sp.run(cmd + ["/usr/bin/ucode", "/probe.uc"], timeout=5,
                            stdout=sp.PIPE, text=True)
             names = probe.stdout.splitlines()
             print("HANDLERS", names, "exit", probe.returncode)
+            if archived is None:
+                probe.check_returncode()
+                assert "mac80211" in names and names[-1] == "DONE", names
         except sp.TimeoutExpired:
             print("HANDLERS timed out")
             names = []
@@ -95,17 +115,34 @@ def case(source, root, fix_eof, executable):
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("Run without -O")
+    assert sys.argv[2:] in ([], ["--archived"])
+    archive = bool(sys.argv[2:])
     assert os.getpid() == 1 and os.uname().machine == "x86_64"
     assert [name for _, name in socket.if_nameindex()] == ["lo"]
     image, = Path(sys.argv[1]).glob("*-sysupgrade.itb")
-    assert sha256(image.read_bytes()).hexdigest() == IMAGE
-    # The fixed FIT hash above pins the data-position of rootfs-1.
+    digest = sha256(image.read_bytes()).hexdigest()
+    print("IMAGE", image, digest)
+    if archive:
+        assert digest == IMAGE
+    else:
+        manifest, = image.parent.glob("*.manifest")
+        pkgs = dict(line.split(" - ", 1) for line in manifest.read_text().splitlines())
+        print("PACKAGES", pkgs["netifd"], pkgs["mtwifi-cfg-ucode"])
+        assert pkgs["netifd"].endswith("-r102") and pkgs["mtwifi-cfg-ucode"] == "3-r3"
+    offset = int(sp.check_output(["fdtget", "-t", "u", image, "/images/rootfs-1", "data-position"]))
     with tempfile.TemporaryDirectory() as work:
         src = Path(work) / "root"
-        sp.run(["unsquashfs", "-no-progress", "-offset", "6336512", "-d", src, image], check=True)
+        sp.run(["unsquashfs", "-no-progress", "-offset", str(offset), "-d", src, image], check=True)
+        if not archive:
+            result = case(src, Path(work) / "candidate")
+            assert all(result), result
+            print("PASS netifd startup and wireless handlers", digest)
+            return
         results = {}
         for eof, mode in [(False, False), (False, True), (True, False), (True, True)]:
-            results[eof, mode] = case(src, Path(work) / f"case-{eof}-{mode}", eof, mode)
+            results[eof, mode] = case(src, Path(work) / f"case-{eof}-{mode}", archived=(eof, mode))
         print("RESULTS (EOF fix, executable) => (LAN, wireless, mtwifi, finished)", results)
         assert all(results[True, True]), "combined control did not start correctly"
 
