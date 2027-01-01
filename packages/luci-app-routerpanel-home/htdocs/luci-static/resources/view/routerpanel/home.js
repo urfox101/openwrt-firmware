@@ -317,7 +317,9 @@ return view.extend({
 	},
 
 	drawPorts() {
-		const s = this.s, ports = s.ports.slice().sort((a, b) => b.wan - a.wan || (a.name === 'eth1') - (b.name === 'eth1') || (a.name < b.name ? -1 : 1));
+		/* The RE-CP-03 as on the back of its case, where the 2.5G jack is left of LAN 1. Elsewhere the WAN comes first. */
+		const fast = p => p.name === 'eth1', place = this.boardName === 'jdcloud,re-cp-03' ? (a, b) => fast(b) - fast(a) : (a, b) => b.wan - a.wan || fast(a) - fast(b);
+		const s = this.s, ports = s.ports.slice().sort((a, b) => place(a, b) || (a.name < b.name ? -1 : 1));
 		const speed = v => v >= 1000 ? `${v / 1000}G` : `${v}M`;
 		this.portCount.textContent = `已連接 ${ports.filter(p => p.up).length} / ${ports.length}`;
 		const port = (cls, glyph, name, note, mark) => h('li', { 'class': cls }, h('i', {}, g(glyph), mark ? h('em', {}, mark) : null), h('b', {}, name), h('span', {}, note));

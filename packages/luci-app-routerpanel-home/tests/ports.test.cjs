@@ -51,8 +51,15 @@ test('router mode indicates the WAN role separately from the jack name', () => {
 
 test('RE-CP-03 keeps its 2.5G label with a 1G link', () => {
 	const page = home('jdcloud,re-cp-03', 1000);
-	assert.deepEqual(portRows(page)[1], [ '上層', '2.5G 孔', '1G' ]);
+	assert.deepEqual(portRows(page)[0], [ '上層', '2.5G 孔', '1G' ]);
 	assert.match(text(page.table), /有線2\.5G 孔/);
+});
+
+test('RE-CP-03 shows its jacks in the order of the case, whichever is the WAN', () => {
+	const page = home('jdcloud,re-cp-03', 1000);
+	page.s.ports = [ 'lan4', 'lan2', 'eth1', 'lan1', 'lan3' ].map(name => ({ name, up: false, wan: name === 'lan4' }));
+	page.drawPorts();
+	assert.deepEqual(portRows(page).map(r => r[1]), [ '2.5G 孔', 'LAN 1', 'LAN 2', 'LAN 3', 'LAN 4' ]);
 });
 
 test('unrecognized boards do not guess the eth1 connector speed', () => {
