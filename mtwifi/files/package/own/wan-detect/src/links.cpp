@@ -87,6 +87,11 @@ std::vector<Jack> read_jacks() {
 	return jacks;
 }
 
+unsigned plain_vlan(const std::string& name) {
+	const std::string path{"/sys/class/net/" + name + "/brport/bridge/bridge/"};
+	return read_number(path + "vlan_filtering") == 1 ? static_cast<unsigned>(read_number(path + "default_pvid")) : 0;
+}
+
 OwnAddresses read_own_addresses(bool with_lan) {
 	OwnAddresses own;
 	ifaddrs* list{nullptr};

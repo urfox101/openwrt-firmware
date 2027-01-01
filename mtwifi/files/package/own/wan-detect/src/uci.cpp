@@ -203,6 +203,18 @@ AssignPlan plan_assign(const UciPackage& network, const UciPackage& system, std:
 	if (after.empty()) return refuse("br-lan would have no port left");
 	if (after != before) plan.network.push_back({bridge->id, "ports", after, true, bridge->options.contains("ports")});
 
+	// What was plugged in at the new WAN jack, such as an access point with VLANs, can
+	// move to the old one. Hence the tags change places as well.
+	if (plan.has_wan && !old_jack.empty() && old_jack != name) {
+		for (const auto& section : network) {
+			auto members = section.words("ports");
+			const auto tag = std::find(members.begin(), members.end(), name + ":t");
+			if (section.type != kPortVlan || tag == members.end() || contains(members, old_jack + ":t") || contains(members, old_jack + ":u")) continue;
+			*tag = old_jack + ":t";
+			plan.network.push_back({section.id, "ports", members, true, true});
+		}
+	}
+
 	if (!plan.network.empty()) {
 		if (untagged_in_vlan(network, name)) return refuse(name + " belongs to a VLAN");
 		for (const auto& moved : moving) {

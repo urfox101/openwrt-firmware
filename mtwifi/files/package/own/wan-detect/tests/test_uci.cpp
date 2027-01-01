@@ -218,8 +218,10 @@ TEST(Assign, FiveJacksWithPortVlans) {
 	EXPECT_EQ(find_section(after, "wan")->get("device"), "eth1");
 	EXPECT_EQ(find_section(after, "wan6")->get("device"), "@wan");
 	EXPECT_EQ(ports(after), (Strings{"lan1", "lan2", "lan3", "lan4"}));
-	EXPECT_EQ(*find_section(after, "pv20"), *find_section(before, "pv20"));
-	EXPECT_EQ(ports(assigned(after, "lan4", kJdcloud)), (Strings{"lan1", "lan2", "lan3", "eth1"}));
+	EXPECT_EQ(find_section(after, "pv20")->words("ports"), (Strings{"lan1:t", "lan2:t", "lan3:u", "lan4:t"}));
+	const auto back = assigned(after, "lan4", kJdcloud);
+	EXPECT_EQ(ports(back), (Strings{"lan1", "lan2", "lan3", "eth1"}));
+	EXPECT_EQ(*find_section(back, "pv20"), *find_section(before, "pv20"));
 	EXPECT_TRUE(plan_assign(before, {}, "lan4", kJdcloud).empty());
 }
 
