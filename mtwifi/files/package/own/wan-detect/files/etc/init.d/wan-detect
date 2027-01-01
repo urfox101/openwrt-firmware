@@ -1,11 +1,16 @@
 #!/bin/sh /etc/rc.common
-# After the network and the LEDs. Does nothing unless the router mode asks for it.
+# After the network and the LEDs. Does nothing unless the router mode asks for it,
+# or /etc/config/wan-detect on a router without these modes.
 START=97
 STOP=10
 USE_PROCD=1
 
 wanted() {
-	[ "$(uci -q get routermode.main.mode)" = router ] && [ "$(uci -q get routermode.main.auto_wan)" != 0 ]
+	if uci -q get routermode.main >/dev/null; then
+		[ "$(uci -q get routermode.main.mode)" = router ] && [ "$(uci -q get routermode.main.auto_wan)" != 0 ]
+	else
+		[ "$(uci -q get wan-detect.main.enabled)" = 1 ]
+	fi
 }
 
 # Without an instance here, procd also ends one that is still running.
@@ -21,5 +26,5 @@ start_service() {
 }
 
 service_triggers() {
-	procd_add_reload_trigger routermode
+	procd_add_reload_trigger routermode wan-detect
 }

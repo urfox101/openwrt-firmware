@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "links.hpp"
 #include "process.hpp"
 #include "runtime.hpp"
 #include "unique_fd.hpp"
@@ -67,7 +68,9 @@ Config::Outcome Config::assign(std::string_view jack) {
 	const auto network = read("network");
 	if (!network) return failed("cannot read the network settings");
 	const auto system = read("system");
-	const AssignPlan plan{plan_assign(*network, system.value_or(UciPackage{}), jack)};
+	std::vector<std::string> present;
+	for (auto& one : read_jacks()) present.push_back(std::move(one.name));
+	const AssignPlan plan{plan_assign(*network, system.value_or(UciPackage{}), jack, present)};
 	outcome.has_wan = plan.has_wan;
 	if (!plan.error.empty()) return failed(plan.error);
 	if (plan.empty()) return outcome;
@@ -81,6 +84,15 @@ Config::Outcome Config::assign(std::string_view jack) {
 	outcome.changed = true;
 	if (!plan.system.empty() && !commit("system", changes.path())) return failed("cannot save the LED settings");
 	return outcome;
+}
+
+bool Config::automatic() const {
+	if (const auto mode = read("routermode")) {
+		if (const auto* const main = find_section(*mode, "main")) return main->get("mode") == "router" && main->get("auto_wan") != "0";
+	}
+	const auto own = read("wan-detect");
+	const auto* const main = own ? find_section(*own, "main") : nullptr;
+	return main != nullptr && main->get("enabled") == "1";
 }
 
 bool reload_network() {

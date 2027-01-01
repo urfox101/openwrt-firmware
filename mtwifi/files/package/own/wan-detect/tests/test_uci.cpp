@@ -38,6 +38,10 @@ system.led_wan.name='WAN'
 system.led_wan.dev='eth1'
 )"};
 
+// The jacks of the EA0326GMP and of the RE-CP-03.
+const Strings kNokia{"lan1", "lan2", "lan3", "eth1"};
+const Strings kJdcloud{"lan1", "lan2", "lan3", "lan4", "eth1"};
+
 UciPackage parse(std::string_view text, std::string_view package = "network") {
 	const auto result = parse_uci_show(text, package);
 	EXPECT_TRUE(result);
@@ -47,19 +51,19 @@ UciPackage parse(std::string_view text, std::string_view package = "network") {
 UciPackage network_with(std::string_view more) { return parse(std::string{kNetwork} + std::string{more}); }
 
 // Applies the plan, and checks that a second one finds nothing left to do.
-UciPackage assigned(const UciPackage& network, std::string_view jack) {
+UciPackage assigned(const UciPackage& network, std::string_view jack, const Strings& present = kNokia) {
 	const UciPackage system{parse(kSystem, "system")};
-	const auto plan = plan_assign(network, system, jack);
+	const auto plan = plan_assign(network, system, jack, present);
 	EXPECT_EQ(plan.error, "");
 	const auto after = apply(network, plan.network);
-	const auto again = plan_assign(after, apply(system, plan.system), jack);
+	const auto again = plan_assign(after, apply(system, plan.system), jack, present);
 	EXPECT_EQ(again.error, "");
 	EXPECT_TRUE(again.empty());
 	return after;
 }
 
-void expect_refused(const UciPackage& network, std::string_view jack) {
-	const auto plan = plan_assign(network, parse(kSystem, "system"), jack);
+void expect_refused(const UciPackage& network, std::string_view jack, const Strings& present = kNokia) {
+	const auto plan = plan_assign(network, parse(kSystem, "system"), jack, present);
 	EXPECT_NE(plan.error, "");
 	EXPECT_TRUE(plan.empty());
 }
@@ -84,12 +88,12 @@ TEST(UciShow, RejectsDamage) {
 
 TEST(Assign, MovesTheWanToAnyJack) {
 	const auto before = parse(kNetwork);
-	for (const auto jack : kJacks) {
+	for (const auto& jack : kNokia) {
 		const auto after = assigned(before, jack);
 		EXPECT_EQ(find_section(after, "wan")->get("device"), jack);
 		EXPECT_EQ(find_section(after, "wan6")->get("device"), jack);
 		auto expected = Strings{};
-		for (const auto other : kJacks) {
+		for (const auto& other : kNokia) {
 			if (other != jack) expected.emplace_back(other);
 		}
 		EXPECT_EQ(ports(after), expected);
@@ -103,7 +107,7 @@ TEST(Assign, MovesTheWanToAnyJack) {
 	}
 }
 
-TEST(Assign, PresentWanNeedsNoChange) { EXPECT_TRUE(plan_assign(parse(kNetwork), parse(kSystem, "system"), "eth1").empty()); }
+TEST(Assign, PresentWanNeedsNoChange) { EXPECT_TRUE(plan_assign(parse(kNetwork), parse(kSystem, "system"), "eth1", kNokia).empty()); }
 
 TEST(Assign, AJackInBothPlacesIsRepaired) {
 	auto network = parse(kNetwork);
@@ -119,10 +123,10 @@ TEST(Assign, PortsInOneStringAreUnderstood) {
 }
 
 TEST(Assign, TheLedFollows) {
-	const auto plan = plan_assign(parse(kNetwork), parse(kSystem, "system"), "lan3");
+	const auto plan = plan_assign(parse(kNetwork), parse(kSystem, "system"), "lan3", kNokia);
 	ASSERT_EQ(plan.system.size(), 1U);
 	EXPECT_EQ(batch_text("system", plan.system), "set system.led_wan.dev='lan3'\n");
-	EXPECT_TRUE(plan_assign(parse(kNetwork), {}, "lan3").system.empty());
+	EXPECT_TRUE(plan_assign(parse(kNetwork), {}, "lan3", kNokia).system.empty());
 }
 
 TEST(Assign, WithoutAWanOnlyTheBridgeChanges) {
@@ -132,7 +136,7 @@ network.@device[0].ports='lan1' 'lan2' 'lan3' 'eth1'
 network.lan=interface
 network.lan.device='br-lan'
 )");
-	const auto plan = plan_assign(network, parse(kSystem, "system"), "lan1");
+	const auto plan = plan_assign(network, parse(kSystem, "system"), "lan1", kNokia);
 	EXPECT_EQ(plan.error, "");
 	EXPECT_FALSE(plan.has_wan);
 	ASSERT_EQ(plan.network.size(), 1U);
@@ -186,6 +190,55 @@ TEST(Assign, OddConfigurationsAreRefused) {
 	network = network_with("network.d=device\nnetwork.d.type='bridge'\nnetwork.d.name='br-wan'\nnetwork.d.ports='eth1'\n");
 	network[3].options.at("device") = {"br-wan"};
 	expect_refused(network, "lan1");
+}
+
+// A RE-CP-03 as main router: the provider at lan4, a VLAN from the page "switch".
+constexpr std::string_view kMainRouter{R"(network.@device[0]=device
+network.@device[0].name='br-lan'
+network.@device[0].type='bridge'
+network.@device[0].ports='lan1 lan2 lan3 eth1'
+network.@device[0].vlan_filtering='1'
+network.lan=interface
+network.lan.device='br-lan'
+network.wan=interface
+network.wan.device='lan4'
+network.wan.proto='pppoe'
+network.wan6=interface
+network.wan6.device='@wan'
+network.pv20=portvlan
+network.pv20.vid='20'
+network.pv20.ports='lan1:t' 'lan2:t' 'lan3:u' 'eth1:t'
+network.vlan20=interface
+network.vlan20.device='br-lan.20'
+)"};
+
+TEST(Assign, FiveJacksWithPortVlans) {
+	const auto before = parse(kMainRouter);
+	const auto after = assigned(before, "eth1", kJdcloud);
+	EXPECT_EQ(find_section(after, "wan")->get("device"), "eth1");
+	EXPECT_EQ(find_section(after, "wan6")->get("device"), "@wan");
+	EXPECT_EQ(ports(after), (Strings{"lan1", "lan2", "lan3", "lan4"}));
+	EXPECT_EQ(find_section(after, "pv20")->words("ports"), (Strings{"lan1:t", "lan2:t", "lan3:u", "lan4:t"}));
+	const auto back = assigned(after, "lan4", kJdcloud);
+	EXPECT_EQ(ports(back), (Strings{"lan1", "lan2", "lan3", "eth1"}));
+	EXPECT_EQ(*find_section(back, "pv20"), *find_section(before, "pv20"));
+	EXPECT_TRUE(plan_assign(before, {}, "lan4", kJdcloud).empty());
+}
+
+TEST(Assign, AJackOfAPortVlanIsNotTaken) {
+	auto network = parse(kMainRouter);
+	expect_refused(network, "lan3", kJdcloud);
+	network[4].options.insert_or_assign("disabled", Strings{"1"});
+	EXPECT_EQ(ports(assigned(network, "lan3", kJdcloud)), (Strings{"lan1", "lan2", "eth1", "lan4"}));
+}
+
+TEST(Assign, AnUnknownVlanOfTheBridgeIsStillRefused) {
+	expect_refused(parse(std::string{kMainRouter} + "network.iptv=interface\nnetwork.iptv.device='br-lan.30'\n"), "eth1", kJdcloud);
+}
+
+TEST(Assign, AMissingJackIsNeverUsed) {
+	expect_refused(parse(kNetwork), "lan4");
+	EXPECT_EQ(ports(assigned(parse(kNetwork), "lan1")), (Strings{"lan2", "lan3", "eth1"}));
 }
 
 }  // namespace

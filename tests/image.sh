@@ -49,9 +49,9 @@ mt76)
 	;;
 mtwifi)
 	pages="$pages easymesh channels" foreign=mt7915e
-	services="$services meshd mtk_smp turboacc portcheck"
+	services="$services meshd mtk_smp turboacc portcheck wan-detect"
 	modules="$modules mt_wifi mtk_warp mtk_warp_proxy conninfra mtkhnat nfnetlink_queue nft_queue"
-	[ "$device" != ea0326gmp ] || { pages="$pages repeater"; services="$services repeater-link wan-detect"; }
+	[ "$device" != ea0326gmp ] || { pages="$pages repeater"; services="$services repeater-link"; }
 	# netifd asks the driver for its options with this; an endless loop here means no Wi-Fi at all.
 	sudo timeout 60 chroot "$root" /qemu /usr/bin/ucode /lib/netifd/wireless/mtwifi.sh mtwifi dump | python3 -c '
 import json, sys

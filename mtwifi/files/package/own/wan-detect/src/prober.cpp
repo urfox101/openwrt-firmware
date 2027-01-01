@@ -51,6 +51,7 @@ constexpr std::array<sock_filter, 13> kFilter{{
 struct Port {
 	UniqueFd fd;
 	int index{0};
+	unsigned plain_vlan{0};
 	Question question;
 };
 
@@ -64,6 +65,7 @@ Port open_port(const std::string& name) {
 	if (::ioctl(fd.get(), SIOCGIFHWADDR, &request) != 0) return port;
 	std::memcpy(port.question.mac.data(), request.ifr_hwaddr.sa_data, port.question.mac.size());
 	port.index = static_cast<int>(::if_nametoindex(name.c_str()));
+	port.plain_vlan = plain_vlan(name);
 
 	std::array<sock_filter, kFilter.size()> code{kFilter};
 	const sock_fprog program{static_cast<unsigned short>(code.size()), code.data()};
@@ -93,13 +95,14 @@ void send_frame(const Port& port, std::span<const std::uint8_t> frame) {
 }
 
 // Frames of a VLAN are not for a WAN without one; the kernel has taken the tag out of the data.
-bool tagged(msghdr& message) {
+bool tagged(msghdr& message, unsigned plain) {
 	const cmsghdr* const part{CMSG_FIRSTHDR(&message)};  // the only one that was asked for
 	if (part == nullptr || part->cmsg_level != SOL_PACKET || part->cmsg_type != PACKET_AUXDATA || part->cmsg_len < CMSG_LEN(sizeof(tpacket_auxdata)))
 		return false;
 	tpacket_auxdata data{};
 	std::memcpy(&data, CMSG_DATA(part), sizeof data);
-	return (data.tp_status & TP_STATUS_VLAN_VALID) != 0 && (data.tp_vlan_tci & 0x0FFFU) != 0;
+	const unsigned id{data.tp_vlan_tci & 0x0FFFU};
+	return (data.tp_status & TP_STATUS_VLAN_VALID) != 0 && id != 0 && id != plain;
 }
 
 void receive(const Port& port, std::size_t number, Survey& survey) {
@@ -121,7 +124,7 @@ void receive(const Port& port, std::size_t number, Survey& survey) {
 			return;
 		}
 		// The tap also shows what goes out, such as the answers of our own dnsmasq.
-		if (sender.sll_pkttype == PACKET_OUTGOING || (message.msg_flags & MSG_TRUNC) != 0 || tagged(message)) continue;
+		if (sender.sll_pkttype == PACKET_OUTGOING || (message.msg_flags & MSG_TRUNC) != 0 || tagged(message, port.plain_vlan)) continue;
 		survey.receive(number, std::span{buffer}.first(static_cast<std::size_t>(size)));
 	}
 }

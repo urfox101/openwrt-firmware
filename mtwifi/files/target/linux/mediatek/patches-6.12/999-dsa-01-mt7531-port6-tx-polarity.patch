@@ -1,0 +1,19 @@
+net: dsa: mt7531: restore the CPU port TX polarity of our boards
+
+The EA0326GMP and the RE-CP-03 need the switch side of the 2500base-x
+link to transmit with inverted polarity. The hardware starts like that,
+but 999-pcs-06 writes the polarity in any case and so turns it off.
+Then the LAN ports see frames, but GMAC1 receives none.
+The MT7531 PCS index is the port number minus five. Limit the quirk
+to port 6 on these boards, leaving other MT7531 designs alone.
+
+--- a/drivers/net/dsa/mt7530-mdio.c
++++ b/drivers/net/dsa/mt7530-mdio.c
+@@ -123,2 +123,5 @@
+-		pcs = mtk_pcs_lynxi_create(priv->dev, regmap,
+-					   MT7531_PHYA_CTRL_SIGNAL3, 0);
++		pcs = mtk_pcs_lynxi_create(priv->dev, regmap,
++					   MT7531_PHYA_CTRL_SIGNAL3,
++					   i == 1 && (of_machine_is_compatible("nokia,ea0326gmp") ||
++						      of_machine_is_compatible("jdcloud,re-cp-03")) ?
++					   MTK_SGMII_FLAG_PN_SWAP_TX : 0);
