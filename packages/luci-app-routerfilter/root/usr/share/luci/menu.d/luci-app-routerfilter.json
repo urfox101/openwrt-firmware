@@ -1,0 +1,8 @@
+{
+	"admin/panel-filter": {
+		"title": "安全與過濾",
+		"order": 4,
+		"action": { "type": "view", "path": "routerpanel/filter" },
+		"depends": { "acl": [ "luci-app-routerfilter" ] }
+	}
+}

@@ -23,6 +23,7 @@ test -f "$root/lib/apk/db/installed"
 for t in "$here"/packages/*/tests/*_test.uc; do
 	p=${t#"$here"/packages/} p=${p%%/*}
 	[ "$device" = ea0326gmp ] || [ "$p" != luci-app-ea0326gmp-router ] || continue
+	[ "$device" = re-cp-03 ] || [ "$p" != luci-app-routerfilter ] || continue
 	echo "== $p"
 	sudo rm -rf "$root/tmp/case" && sudo mkdir "$root/tmp/case"
 	uc "/t/${t#"$here"/}" /tmp/case
@@ -51,6 +52,7 @@ for f in "$root"/usr/sbin/*; do
 done
 
 pages="home wifi map parental tailscale wireguard switch"
+[ "$device" != re-cp-03 ] || pages="$pages filter"
 services="netguard netguard-vpn panel-nat panel-stats portvlan"
 modules="wireguard tun"
 [ "$device" != ea0326gmp ] || pages="$pages mode guest more adguard protect"
@@ -78,6 +80,7 @@ assert d["name"] == "mtwifi" and d["device"] and d["iface"], d'
 esac
 for p in $pages; do test -s "$root/www/luci-static/resources/view/routerpanel/$p.js" || { echo "missing $p"; exit 1; }; done
 for f in "$root"/usr/share/luci/menu.d/*.json "$root"/usr/share/rpcd/acl.d/*.json; do python3 -m json.tool "$f" >/dev/null || { echo "$f"; exit 1; }; done
+if [ "$device" = re-cp-03 ]; then uc -c -o /tmp/compiled /usr/share/rpcd/ucode/luci.panelfilter; fi
 for s in $services; do
 	find "$root/etc/rc.d" -name "S??$s" | grep -q . || { echo "$s is not enabled"; exit 1; }
 done

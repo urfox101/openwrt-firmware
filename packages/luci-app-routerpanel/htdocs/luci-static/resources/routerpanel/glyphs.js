@@ -3,6 +3,7 @@
 
 /* Line drawings on a 24 x 24 grid. They take the colour of the text next to them. */
 const PATHS = {
+	shield: 'M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5',
 	home: 'M3 11l9-8 9 8M5.5 9v11h13V9M10 20v-6h4v6',
 	pulse: 'M2 12h4l3-8 5 16 3-8h5',
 	server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01M12 7h5M12 17h5',

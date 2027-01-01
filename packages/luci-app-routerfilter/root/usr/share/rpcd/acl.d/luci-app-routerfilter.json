@@ -1,0 +1,11 @@
+{
+	"luci-app-routerfilter": {
+		"description": "Pi-hole and CrowdSec",
+		"read": {
+			"ubus": { "luci.panelfilter": [ "status", "domains", "lookup" ] }
+		},
+		"write": {
+			"ubus": { "luci.panelfilter": [ "connect", "forget", "blocking", "domain_add", "domain_remove", "gravity", "crowdsec", "fallback" ] }
+		}
+	}
+}
