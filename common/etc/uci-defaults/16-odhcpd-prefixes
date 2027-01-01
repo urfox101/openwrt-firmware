@@ -1,0 +1,10 @@
+#!/bin/sh
+# The provider hands out another IPv6 prefix after a restart. odhcpd tells the devices to drop the old one,
+# but only if it still knows it. In /tmp it does not, and IPv6 then fails on them for up to 45 minutes.
+case "$(uci -q get dhcp.odhcpd.piodir)" in
+''|/tmp/*)
+	mkdir -p /etc/odhcpd-piodir
+	[ -z "$(uci -q get dhcp.odhcpd)" ] || { uci -q set dhcp.odhcpd.piodir=/etc/odhcpd-piodir; uci -q commit dhcp; }
+	;;
+esac
+exit 0

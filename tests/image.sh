@@ -12,6 +12,14 @@ uc() { sudo chroot "$root" /qemu /usr/bin/ucode "$@"; }
 
 uc /t/tests/wifi_test.uc
 test -x "$root/etc/uci-defaults/05-wifi-driver"
+test -x "$root/etc/uci-defaults/16-odhcpd-prefixes"
+grep -qx "/etc/odhcpd-piodir/" "$root/lib/upgrade/keep.d/openwrt-firmware"
+# 99-page-version runs on the first start and can only use what is in the image.
+test -x "$root/etc/uci-defaults/99-page-version"
+for x in find sort xargs sha256sum cut touch; do
+	[ -n "$(find "$root/bin" "$root/usr/bin" -name "$x")" ] || { echo "no $x for 99-page-version"; exit 1; }
+done
+test -f "$root/lib/apk/db/installed"
 for t in "$here"/packages/*/tests/*_test.uc; do
 	p=${t#"$here"/packages/} p=${p%%/*}
 	[ "$device" = ea0326gmp ] || [ "$p" != luci-app-ea0326gmp-router ] || continue
