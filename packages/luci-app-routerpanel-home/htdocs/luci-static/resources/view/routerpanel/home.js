@@ -14,6 +14,8 @@ const callTraffic = rpc.declare({ object: 'panel.stats', method: 'traffic', para
 const callHints = rpc.declare({ object: 'luci-rpc', method: 'getHostHints', expect: { '': {} } });
 const callBoard = rpc.declare({ object: 'system', method: 'board' });
 const callReboot = rpc.declare({ object: 'system', method: 'reboot' });
+const callSetNat = rpc.declare({ object: 'panel.stats', method: 'set_nat', params: [ 'mode' ] });
+const NAT = { cone: [ '全錐形', '遊戲和 P2P 較容易連線' ], restricted: [ '連接埠限制型', '一般用途，預設值' ], symmetric: [ '對稱型', '較嚴格，遊戲和 P2P 可能不順' ] };
 const RANGES = { '15m': 900, '24h': 86400, '7d': 604800 };
 const SHOWN = 8;
 const STUN = [ 'stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302' ];
@@ -104,7 +106,7 @@ return view.extend({
 			this.flowBar.replaceChildren(meter(used), h('small', {}, `${used.toFixed(1)}%`));
 			this.numbers.append(this.flowCard, this.natCard);
 			if (!this.natTest)
-				this.drawNat(s.fullcone ? [ 'good', '全錐形' ] : [ 'idle', '連接埠限制型' ], '依防火牆設定判斷');
+				this.showNat();
 		} else {
 			const wifi = s.wifi.reduce((n, w) => n + w.clients, 0), gw = s.wan.gateway;
 			this.numbers.append(
@@ -117,6 +119,45 @@ return view.extend({
 	drawNat([ tone, text ], note) {
 		this.natState.replaceChildren(h('span', { 'class': `hm-badge is-${tone}` }, text));
 		this.natNote.textContent = note;
+	},
+
+	showNat() {
+		const s = this.s, mode = s.nat_active || 'restricted';
+		if (this.natBusy)
+			return;
+		if (this.natShown !== s.nat) {
+			this.natShown = s.nat;
+			this.natBox.replaceChildren(choice('NAT 類型', [ [ 'cone', '全錐形' ], [ 'restricted', '限制型' ], [ 'symmetric', '對稱型' ] ], s.nat, v => this.setNat(v)));
+		}
+		if (s.nat !== mode)
+			return this.drawNat([ 'wait', NAT[mode][0] ], `已選${NAT[s.nat][0]}，還沒有生效`);
+		this.drawNat([ mode === 'symmetric' ? 'wait' : mode === 'cone' ? 'good' : 'idle', NAT[mode][0] ], NAT[mode][1]);
+	},
+
+	setNat(mode) {
+		if (this.natBusy || mode === this.s.nat)
+			return Promise.resolve();
+		this.natBusy = true;
+		const ask = mode === 'cone' ? rp.confirm('改成全錐形', [ '裝置用 UDP 連網時，網際網路上的任何位址都能連到它正在使用的連接埠。遊戲和 P2P 較容易連線，但防護較少。' ], '改成全錐形') : Promise.resolve(true);
+		return ask.then(ok => {
+			if (!ok)
+				return null;
+			this.drawNat([ 'wait', '套用中' ], '');
+			return callSetNat(mode).then(r => {
+				if (r?.nat) {
+					this.s.nat = r.nat;
+					this.s.nat_active = r.nat_active;
+				}
+				return r?.error || !r?.nat ? '設定失敗，請再試一次' : null;
+			}, () => '設定失敗，請再試一次');
+		}).then(error => {
+			/* Also puts the buttons back after a no. */
+			this.natBusy = this.natTest = false;
+			this.natShown = null;
+			this.showNat();
+			if (error)
+				this.drawNat([ 'fail', NAT[this.s.nat_active || 'restricted'][0] ], error);
+		});
 	},
 
 	/* Two servers see the same outside port: the mapping does not depend on the other end. */
@@ -137,10 +178,10 @@ return view.extend({
 			if (wan && !outside.some(c => c.address === wan))
 				return this.drawNat([ 'wait', '外面還有一層 NAT' ], '對外 IP 和這台的 WAN 位址不同，也可能是 VPN');
 			if (ports.size > 1)
-				return this.drawNat([ 'fail', '對稱型' ], '連線遊戲和 P2P 可能不順');
+				return this.drawNat([ this.s.nat_active === 'symmetric' ? 'wait' : 'fail', '對稱型' ], '已測試，遊戲和 P2P 可能不順');
 			if (failed)
 				return this.drawNat([ 'wait', '測不完整' ], '只有一台 STUN 伺服器回應');
-			this.drawNat([ 'good', this.s.fullcone ? '全錐形' : '連接埠限制型' ], '已測試，適合遊戲和視訊通話');
+			this.drawNat([ 'good', this.s.nat_active === 'cone' ? '全錐形' : '連接埠限制型' ], '已測試，適合遊戲和視訊通話');
 		};
 		try {
 			pc = new RTCPeerConnection({ iceServers: STUN.map(u => ({ urls: u })) });
@@ -264,7 +305,7 @@ return view.extend({
 		this.health.replaceChildren(...[ h('dl', { 'class': 'hm-gauges' }, gauge('CPU', s.cpu.load || 0, `${s.cpu.cores} 核心`), gauge('記憶體', mem, `可用 ${bytes(free)}`),
 			disk == null ? null : gauge('儲存空間', disk, `剩餘 ${bytes(s.disk.free)}`)),
 			s.temperatures.length ? h('div', { 'class': 'hm-heat' }, s.temperatures.map(t => h('div', {}, h('span', {}, heat[t.name] || (/^mdio/.test(t.name) ? '網路晶片' : t.name)), h('b', {}, `${t.value.toFixed(1)}°C`), meter(t.value, t.value >= 95 ? 'fail' : t.value >= 80 ? 'wait' : 'good')))) : null,
-			s.routed ? h('div', { 'class': 'hm-flags' }, [ [ '流量加速', { hardware: '硬體加速', software: '軟體加速' }[s.offload] ], [ '壅塞控制', (s.congestion || '').toUpperCase() ], [ '全錐形 NAT', s.fullcone ? '已開啟' : null ] ]
+			s.routed ? h('div', { 'class': 'hm-flags' }, [ [ '流量加速', { hardware: '硬體加速', software: '軟體加速' }[s.offload] ], [ '壅塞控制', (s.congestion || '').toUpperCase() ], [ 'NAT 類型', NAT[s.nat_active || 'restricted'][0] ] ]
 				.map(([ k, v ]) => h('div', { 'class': v ? 'is-good' : 'is-idle' }, h('span', {}, k), h('b', {}, v || '未開啟')))) : null ].filter(x => x));
 
 		const generation = m => /^EHT/.test(m) ? 'Wi-Fi 7' : /^HE/.test(m) ? 'Wi-Fi 6' : /^VHT/.test(m) ? 'Wi-Fi 5' : 'Wi-Fi 4';
@@ -313,9 +354,9 @@ return view.extend({
 		this.numbers = h('div', { 'class': 'hm-numbers' });
 		this.flowCount = h('p', {}); this.flowBar = h('div', { 'class': 'hm-used' });
 		this.flowCard = h('section', { 'class': 'hm-card hm-number' }, h('div', { 'class': 'hm-head' }, h('h3', {}, g('link'), '連線數'), h('button', { 'type': 'button', 'class': 'hm-link', 'click': () => this.openConnections() }, '查看明細')), this.flowCount, this.flowBar);
-		this.natState = h('p', {}); this.natNote = h('small', {});
+		this.natState = h('p', {}); this.natNote = h('small', {}); this.natBox = h('div', { 'class': 'hm-nat' });
 		this.natButton = button('hm-btn-small', 'refresh', '測試', () => this.testNat());
-		this.natCard = h('section', { 'class': 'hm-card hm-number' }, h('div', { 'class': 'hm-head' }, h('h3', {}, g('nat'), 'NAT 類型'), this.natButton), this.natState, this.natNote);
+		this.natCard = h('section', { 'class': 'hm-card hm-number hm-nat-card' }, h('div', { 'class': 'hm-head' }, h('h3', {}, g('nat'), 'NAT 類型'), this.natButton), this.natState, this.natBox, this.natNote);
 		this.chart = h('div', { 'class': 'hm-chart' });
 		this.table = h('table', { 'class': 'hm-table' }); this.deviceNote = h('p', { 'class': 'hm-note' });
 		this.moreButton = h('button', { 'type': 'button', 'class': 'hm-more', 'click': () => { this.all = !this.all; this.drawDevices(); } });
@@ -327,7 +368,7 @@ return view.extend({
 		const dark = document.head.querySelector('link[href*="/routerslate/"]');
 		this.root = h('div', { 'class': `hm${dark ? ' hm-dark' : ''}` },
 			document.head.querySelector('link[href*="routerpanel/panel.css"]') ? null : E('link', { 'rel': 'stylesheet', 'href': L.resource('routerpanel/panel.css') + '?v=8' }),
-			E('link', { 'rel': 'stylesheet', 'href': L.resource('routerpanel/home.css') + '?v=3' }),
+			E('link', { 'rel': 'stylesheet', 'href': L.resource('routerpanel/home.css') + '?v=4' }),
 			h('div', { 'class': 'hm-title' }, h('h2', {}, board.hostname, h('small', {}, board.model)), button('hm-btn-main', 'power', '重新啟動', () => this.reboot())),
 			this.banner, this.numbers,
 			h('div', { 'class': 'hm-columns' },

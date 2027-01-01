@@ -1,0 +1,21 @@
+#!/bin/sh /etc/rc.common
+# The type of NAT, see /etc/config/panelnat.
+START=61
+STOP=14
+USE_PROCD=1
+
+start_service() {
+	/usr/sbin/panel-nat apply
+}
+
+reload_service() {
+	start
+}
+
+stop_service() {
+	/usr/sbin/panel-nat clear
+}
+
+service_triggers() {
+	procd_add_reload_trigger panelnat firewall network
+}

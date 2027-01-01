@@ -11,6 +11,7 @@
 		},
 		"write": {
 			"ubus": {
+				"panel.stats": [ "set_nat" ],
 				"system": [ "reboot" ]
 			}
 		}

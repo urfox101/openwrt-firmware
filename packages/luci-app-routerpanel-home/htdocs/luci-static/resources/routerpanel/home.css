@@ -65,6 +65,8 @@
 .hm-key::before{content:"";width:1.1rem;height:.25rem;border-radius:2px;background:var(--tone)}
 .hm .hm-choice{display:inline-flex;padding:.2rem;gap:.15rem;background:var(--soft);border:1px solid var(--edge);border-radius:12px}
 .hm .hm-choice button{display:inline-flex;align-items:center;gap:.4rem;width:auto;height:auto;min-height:1.95rem;margin:0;padding:.2rem .8rem;border:0;border-radius:9px;background:none;box-shadow:none;color:var(--muted);font-weight:600;font-size:.93em;white-space:nowrap}
+.hm .hm-nat .hm-choice{display:flex}
+.hm .hm-nat .hm-choice button{flex:1;justify-content:center;padding:.2rem .3rem}
 .hm .hm-choice button:hover{color:var(--text)}
 .hm .hm-choice button[aria-pressed=true]{background:var(--ink);color:var(--on-ink)}
 
@@ -192,5 +194,5 @@ dialog.hm-c::backdrop{background:#2b323c80;backdrop-filter:blur(7px)}
 @container (max-width:680px){.hm-columns{grid-template-columns:minmax(0,1fr)}.hm-columns>.hm-card{grid-column:1}.hm-spark{display:none}}
 @container (max-width:480px){.hm .hm-table:has(.hm-speed) :is(th,td):is(:nth-child(2),:nth-child(4)){display:none}}
 @media (max-width:900px){.hm-c-map{grid-template-columns:minmax(9rem,1fr) minmax(5rem,.8fr) minmax(9rem,1fr)}.hm-c-map li .glyph{display:none}}
-@media (max-width:640px){.hm-c-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hm-card{padding:1rem}.hm-numbers{grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}.hm-number p strong{font-size:1.5rem}.hm-numbers .hm-head{min-height:0}.hm-spark{display:none}.hm .hm-table :is(th,td){padding-left:.4rem;padding-right:.6rem}.hm-device>i{display:none}.hm-device>div{max-width:9rem}.hm-c-scroll,.hm-c-top,.hm-c-foot{padding-left:1rem;padding-right:1rem}dialog.hm-c{width:100vw;height:100dvh;border-radius:0;border:0}.hm-c-search{max-width:none}.hm-ports{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:640px){.hm-c-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hm-card{padding:1rem}.hm-numbers{grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}.hm-number p strong{font-size:1.5rem}.hm-numbers .hm-head{min-height:0}.hm-nat-card{grid-column:1/-1}.hm-spark{display:none}.hm .hm-table :is(th,td){padding-left:.4rem;padding-right:.6rem}.hm-device>i{display:none}.hm-device>div{max-width:9rem}.hm-c-scroll,.hm-c-top,.hm-c-foot{padding-left:1rem;padding-right:1rem}dialog.hm-c{width:100vw;height:100dvh;border-radius:0;border:0}.hm-c-search{max-width:none}.hm-ports{grid-template-columns:repeat(3,1fr)}}
 @media (prefers-reduced-motion:no-preference){.hm-bar i{transition:width .4s}}

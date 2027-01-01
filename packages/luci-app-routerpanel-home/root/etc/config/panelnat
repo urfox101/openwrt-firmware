@@ -1,0 +1,3 @@
+# mode: cone, restricted or symmetric. See /usr/share/ucode/panelnat.uc
+config nat 'main'
+	option mode 'restricted'

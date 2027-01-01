@@ -1,0 +1,55 @@
+#!/usr/bin/ucode
+/*
+ * panel-nat apply | clear: loads the type of NAT from /etc/config/panelnat.
+ *
+ * Copyright (C) 2026 stevenke1981
+ * SPDX-License-Identifier: Apache-2.0
+ */
+'use strict';
+
+import * as fs from 'fs';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import { valid_mode, parse_ports, rules } from 'panelnat';
+
+const STATE = '/var/run/panel-nat.mode', LOADED = '/var/run/panel-nat.nft';
+const list = v => type(v) == 'array' ? v : v != null ? split(trim(v), /[ \t]+/) : [];
+
+const uci = cursor(), devices = [], own = [];
+const mode = ARGV[0] == 'clear' ? 'restricted' : valid_mode(uci.get('panelnat', 'main', 'mode'));
+
+if (mode != 'restricted') {
+	const up = {};
+	for (let i in connect()?.call('network.interface', 'dump')?.interface ?? [])
+		if (i.up && i.l3_device)
+			up[i.interface] = i.l3_device;
+	const zones = {};
+	uci.foreach('firewall', 'zone', z => {
+		if (z.masq != '1' || z.enabled == '0')
+			return;
+		zones[z.name] = true;
+		push(devices, ...filter(map(list(z.network), n => up[n]), d => d), ...list(z.device));
+	});
+	uci.foreach('firewall', 'rule', r => {
+		if (zones[r.src] && !r.dest && r.target == 'ACCEPT' && r.enabled != '0')
+			push(own, ...map(list(r.dest_port), parse_ports));
+	});
+	uci.foreach('network', 'interface', i => {
+		if (i.listen_port)
+			push(own, parse_ports(i.listen_port));
+	});
+	if (fs.access('/usr/sbin/tailscaled'))
+		push(own, [ 41641, 41641 ]);
+}
+
+const text = rules(mode, devices, own);
+/* Loading it again would forget the ports in use. */
+if (fs.readfile(LOADED) == text && system('nft list table inet panel_nat >/dev/null 2>&1') == 0)
+	exit(0);
+fs.writefile(LOADED, text);
+if (system(`nft -f ${LOADED}`) != 0) {
+	fs.unlink(LOADED);
+	warn('panel-nat: nft refused the rules\n');
+	exit(1);
+}
+fs.writefile(STATE, length(devices) ? mode : 'restricted');
