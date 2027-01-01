@@ -1,0 +1,8 @@
+#!/bin/sh
+# LuCI puts the date of this file into the addresses of its scripts. It is the same in every image of one
+# OpenWrt release, so browsers kept the old pages after an update. Use a number made from the pages instead.
+db=/lib/apk/db/installed
+[ -f "$db" ] || exit 0
+sum=$(find /www/luci-static -name '*.js' | sort | xargs cat | sha256sum | cut -c 1-7)
+touch -d "@$((0x$sum + 1600000000))" "$db"
+exit 0
