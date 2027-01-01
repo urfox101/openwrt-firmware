@@ -75,7 +75,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends shellcheck
           find packages -name '*.js' -print0 | xargs -0 -n1 node --check
           node --test packages/*/tests/*.test.cjs
-          { grep -rlE '^#!/bin/sh' common packages devices variants --exclude-dir=htdocs; ls build.sh mtwifi/*.sh; } |
+          { grep -rlE '^#!/bin/sh' common packages devices variants --exclude-dir=htdocs; ls build.sh fetch.sh mtwifi/*.sh; } |
             xargs shellcheck -s dash -S warning -e SC2034,SC2155,SC3043,SC1007,SC2046,SC2100
 
       - name: Test appguard with sanitizers
@@ -135,11 +135,7 @@ jobs:
         run: |
           git clone -q --depth 1 -b "v$VERSION" https://github.com/openwrt/openwrt.git openwrt
           sh mtwifi/prepare.sh openwrt
-          base=https://downloads.openwrt.org/releases/$VERSION/targets/mediatek/filogic
-          wget -nv --tries=5 --waitretry=20 --retry-on-http-error=502,503,504 "$base/sha256sums"
-          name=$(sed -n 's/.*\*\(openwrt-toolchain-.*\.tar\.zst\)$/\1/p' sha256sums)
-          wget -nv --tries=5 --waitretry=20 --retry-on-http-error=502,503,504 "$base/$name"
-          grep -F "$name" sha256sums | sha256sum -c -
+          name=$(sh fetch.sh "$VERSION" 'openwrt-toolchain-.*\.tar\.zst')
           mkdir toolchain && tar -xf "$name" --strip-components=1 -C toolchain && rm "$name"
 
       - id: tools
@@ -232,10 +228,7 @@ jobs:
 
       - name: ImageBuilder
         run: |
-          base=https://downloads.openwrt.org/releases/$VERSION/targets/mediatek/filogic
-          name=openwrt-imagebuilder-$VERSION-mediatek-filogic.Linux-x86_64.tar.zst
-          wget -nv --tries=5 --waitretry=20 --retry-on-http-error=502,503,504 "$base/$name" "$base/sha256sums"
-          grep -F "$name" sha256sums | sha256sum -c -
+          name=$(sh fetch.sh "$VERSION" 'openwrt-imagebuilder-.*\.tar\.zst')
           mkdir ib && tar -xf "$name" --strip-components=1 -C ib && rm "$name"
 
       - uses: actions/download-artifact@v4
