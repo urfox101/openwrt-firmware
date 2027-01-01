@@ -10,11 +10,11 @@
 				"luci-rpc": [ "getNetworkDevices" ],
 				"uci": [ "changes", "get" ]
 			},
-			"uci": [ "dhcp", "firewall", "network", "wireless" ]
+			"uci": [ "dhcp", "firewall", "network", "routermode", "wan-detect", "wireless" ]
 		},
 		"write": {
 			"ubus": { "uci": [ "add", "apply", "confirm", "delete", "set" ] },
-			"uci": [ "dhcp", "firewall", "network", "wireless" ]
+			"uci": [ "dhcp", "firewall", "network", "wan-detect", "wireless" ]
 		}
 	}
 }

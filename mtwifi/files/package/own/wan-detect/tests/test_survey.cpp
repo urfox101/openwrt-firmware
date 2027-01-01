@@ -10,7 +10,7 @@ using namespace test;
 
 constexpr Mac kEth1Mac{0xC8, 0x9C, 0xBB, 0xB2, 0x3C, 0xE0};
 constexpr Ipv4 kLanAddress{ip(192, 168, 1, 1)};
-constexpr std::size_t kLan1{0}, kLan2{1}, kLan3{2}, kEth1{3};
+constexpr std::size_t kLan1{0}, kLan2{1}, kLan3{2}, kEth1{4};
 
 Question question(std::size_t port) { return {port == kEth1 ? kEth1Mac : kOurs, 1000 + static_cast<std::uint32_t>(port)}; }
 

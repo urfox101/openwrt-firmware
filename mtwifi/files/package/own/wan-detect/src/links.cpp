@@ -8,6 +8,7 @@
 #include <netinet/in.h>
 #include <netpacket/packet.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 #include <array>
 #include <cerrno>
@@ -74,6 +75,7 @@ std::vector<Jack> read_jacks() {
 	std::vector<Jack> jacks;
 	for (const auto name : kJacks) {
 		const std::string path{"/sys/class/net/" + std::string{name} + "/"};
+		if (::access(path.c_str(), F_OK) != 0) continue;  // not on this model
 		Jack jack;
 		jack.name = name;
 		jack.carrier = read_number(path + "carrier") == 1;

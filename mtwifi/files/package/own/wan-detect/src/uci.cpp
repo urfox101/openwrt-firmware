@@ -12,6 +12,24 @@ bool is_vlan_of(std::string_view name, std::string_view jack) {
 	return name.size() > jack.size() && name.starts_with(jack) && (name[jack.size()] == '.' || name[jack.size()] == ':');
 }
 
+// VLANs of the page "switch": portvland gives them to the ports whenever one joins
+// the bridge, so jacks may come and go.
+constexpr std::string_view kPortVlan{"portvlan"};
+
+bool is_port_vlan(const UciPackage& network, std::string_view device) {
+	constexpr std::string_view prefix{"br-lan."};
+	if (!device.starts_with(prefix)) return false;
+	device.remove_prefix(prefix.size());
+	return std::any_of(network.begin(), network.end(), [&](const UciSection& section) { return section.type == kPortVlan && section.get("vid") == device; });
+}
+
+// What is plugged in there belongs to a VLAN, such as a camera.
+bool untagged_in_vlan(const UciPackage& network, const std::string& jack) {
+	return std::any_of(network.begin(), network.end(), [&](const UciSection& section) {
+		return section.type == kPortVlan && section.get("disabled") != "1" && contains(section.words("ports"), jack + ":u");
+	});
+}
+
 bool is_lan_bridge(const UciSection& section) { return section.type == "device" && section.get("name") == kLanBridge; }
 
 bool plain_name(std::string_view name) {
@@ -24,6 +42,7 @@ bool plain_name(std::string_view name) {
 std::string other_use(const UciPackage& network, std::string_view jack) {
 	const std::string name{jack};
 	for (const auto& section : network) {
+		if (section.type == kPortVlan) continue;
 		for (const auto& [option, values] : section.options) {
 			for (const auto& word : section.words(option)) {
 				if (is_vlan_of(word, jack)) return std::string{name}.append(" is used with a VLAN (").append(word).append(")");
@@ -128,15 +147,15 @@ std::string separate_wan_jack(const UciPackage& network) {
 	return jack;
 }
 
-AssignPlan plan_assign(const UciPackage& network, const UciPackage& system, std::string_view jack) {
+AssignPlan plan_assign(const UciPackage& network, const UciPackage& system, std::string_view jack, std::span<const std::string> present) {
 	AssignPlan plan;
 	const auto refuse = [](std::string reason) {
 		AssignPlan refused;
 		refused.error = std::move(reason);
 		return refused;
 	};
-	if (!is_jack(jack)) return refuse("not an Ethernet port of this device");
 	const std::string name{jack};
+	if (!is_jack(jack) || std::find(present.begin(), present.end(), name) == present.end()) return refuse("not an Ethernet port of this device");
 
 	const UciSection* bridge{nullptr};
 	for (const auto& section : network) {
@@ -174,7 +193,7 @@ AssignPlan plan_assign(const UciPackage& network, const UciPackage& system, std:
 	std::vector<std::string> after;
 	std::copy_if(before.begin(), before.end(), std::back_inserter(after), [&](const std::string& port) { return port != name; });
 	std::vector<std::string> moving{name};
-	for (const auto other : kJacks) {
+	for (const auto& other : present) {
 		if (other == jack || contains(before, other)) continue;
 		// A jack that the user has given to another network stays there.
 		if (other != old_jack && !other_use(network, other).empty()) continue;
@@ -185,14 +204,15 @@ AssignPlan plan_assign(const UciPackage& network, const UciPackage& system, std:
 	if (after != before) plan.network.push_back({bridge->id, "ports", after, true, bridge->options.contains("ports")});
 
 	if (!plan.network.empty()) {
+		if (untagged_in_vlan(network, name)) return refuse(name + " belongs to a VLAN");
 		for (const auto& moved : moving) {
 			if (auto reason = other_use(network, moved); !reason.empty()) return refuse(std::move(reason));
 		}
 		for (const auto& section : network) {
 			if (section.type == "bridge-vlan" && section.get("device") == kLanBridge) return refuse("br-lan uses VLAN filtering");
-			if (section.type == "device" && std::string_view{section.get("name")}.starts_with("br-lan.")) return refuse("br-lan is used with a VLAN");
+			if (section.type == "device" && section.get("name").starts_with("br-lan.") && !is_port_vlan(network, section.get("name"))) return refuse("br-lan is used with a VLAN");
 			for (const auto& word : section.words("device")) {
-				if (word.starts_with("br-lan.")) return refuse("br-lan is used with a VLAN");
+				if (word.starts_with("br-lan.") && !is_port_vlan(network, word)) return refuse("br-lan is used with a VLAN");
 			}
 		}
 		if (!std::all_of(after.begin(), after.end(), plain_name)) return refuse("br-lan has a port with an unusual name");

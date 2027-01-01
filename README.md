@@ -16,7 +16,8 @@
 | 多台 AP | EasyMesh（meshd） | 每台各自設定，usteer 引導裝置；沒有網路線時用 802.11s |
 | 硬體加速 | 晶片的 HNAT（TurboACC） | 軟體 flow offloading |
 | App 管制 | DNS 與連線的第一批封包（appguard） | DNS |
-| Wi-Fi 中繼、自動辨識 WAN 孔 | EA0326GMP 有 | 沒有 |
+| Wi-Fi 中繼 | EA0326GMP 有 | 沒有 |
+| 自動辨識 WAN 孔 | 有 | 沒有 |
 | 頻道分析 | 自製頁面 | OpenWrt 內建頁面 |
 | 限速 | eqos-mtk | 沒有 |
 

@@ -13,6 +13,10 @@ public:
 	// Committed settings only. nullopt when there is no such file or it cannot be read.
 	[[nodiscard]] std::optional<UciPackage> read(const std::string& package) const { return read(package, "/var/run/wan-detect/none"); }
 
+	// Whether the watcher may move the WAN: as the router mode says, where there is one
+	// (EA0326GMP), and elsewhere as /etc/config/wan-detect says.
+	[[nodiscard]] bool automatic() const;
+
 	struct Outcome {
 		std::string error;
 		bool changed{false};

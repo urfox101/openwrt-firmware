@@ -23,11 +23,7 @@ class Router final : public Outside {
 public:
 	explicit Router(Config config) : config_{std::move(config)} {}
 
-	[[nodiscard]] bool enabled() const {
-		const auto mode = config_.read("routermode");
-		const UciSection* const main{mode ? find_section(*mode, "main") : nullptr};
-		return main != nullptr && main->get("mode") == "router" && main->get("auto_wan") != "0";
-	}
+	[[nodiscard]] bool enabled() const { return config_.automatic(); }
 
 	Situation look() override {
 		Situation situation;

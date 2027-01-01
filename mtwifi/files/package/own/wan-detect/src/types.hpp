@@ -12,8 +12,9 @@ namespace wandetect {
 using Mac = std::array<std::uint8_t, 6>;
 using Ipv4 = std::uint32_t;  // host byte order, 0 means none
 
-// The four sockets of the Nokia EA0326GMP. eth1 is the one labelled WAN.
-inline constexpr std::array<std::string_view, 4> kJacks{"lan1", "lan2", "lan3", "eth1"};
+// The sockets of the Nokia EA0326GMP, which has no lan4, and of the JDCloud RE-CP-03.
+// eth1 is the one the makers use as WAN. read_jacks() tells which of them exist.
+inline constexpr std::array<std::string_view, 5> kJacks{"lan1", "lan2", "lan3", "lan4", "eth1"};
 inline constexpr std::string_view kLabelledWan{"eth1"};
 inline constexpr std::string_view kLanBridge{"br-lan"};
 

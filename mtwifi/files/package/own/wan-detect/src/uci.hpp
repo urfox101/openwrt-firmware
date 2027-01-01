@@ -3,6 +3,7 @@
 
 #include <map>
 #include <optional>
+#include <span>
 
 #include "types.hpp"
 
@@ -47,7 +48,8 @@ struct AssignPlan {
 	[[nodiscard]] bool empty() const { return network.empty() && system.empty(); }
 };
 
-[[nodiscard]] AssignPlan plan_assign(const UciPackage& network, const UciPackage& system, std::string_view jack);
+// present: the jacks that this router has.
+[[nodiscard]] AssignPlan plan_assign(const UciPackage& network, const UciPackage& system, std::string_view jack, std::span<const std::string> present);
 
 // The package after the changes, to compare with what uci has made of them.
 [[nodiscard]] UciPackage apply(UciPackage package, const std::vector<UciEdit>& edits);

@@ -13,7 +13,9 @@ const PRIVATE = [ '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/
 const callDevices = rpc.declare({ object: 'luci-rpc', method: 'getNetworkDevices', expect: { '': {} } });
 
 const isJack = name => /^(lan\d+|eth1)$/.test(name);
-const label = name => name === 'eth1' ? 'WAN 孔（eth1）' : `LAN ${name.slice(3)}`;
+/* On a router with LAN 4 (RE-CP-03) any jack may be the WAN, and eth1 is the fast one. */
+let uplink = 'WAN 孔';
+const label = name => name === 'eth1' ? `${uplink}（eth1）` : `LAN ${name.slice(3)}`;
 const list = v => Array.isArray(v) ? v : v ? String(v).split(/\s+/) : [];
 const val = id => document.getElementById(id).value;
 const checked = id => document.getElementById(id).checked;
@@ -28,7 +30,8 @@ return view.extend({
 	handleSave: null, handleSaveApply: null, handleReset: null,
 
 	load() {
-		return Promise.all([ callDevices(), uci.load([ 'network', 'dhcp', 'firewall', 'wireless' ]), L.resolveDefault(uci.load('routermode'), null) ]);
+		return Promise.all([ callDevices(), uci.load([ 'network', 'dhcp', 'firewall', 'wireless' ]), L.resolveDefault(uci.load('routermode'), null),
+			L.resolveDefault(uci.load('wan-detect'), null) ]);
 	},
 
 	/* The Wi-Fi sections of a VLAN, those switched off included. */
@@ -200,6 +203,8 @@ return view.extend({
 			ensure('network', 'portswitch', 'ports');
 			put('network', 'ports', 'jumbo', checked('s-jumbo') ? '1' : '0');
 		}
+		if (this.autoWan)
+			put('wan-detect', 'main', 'enabled', checked('s-auto') ? '1' : '0');
 		if (this.foreign)
 			return n;
 
@@ -300,10 +305,13 @@ return view.extend({
 	},
 
 	render(data) {
+		if (data[0].lan4 && data[0].eth1) uplink = '2.5G 孔';
 		this.read();
 		this.errors = h('div', { 'class': 'rp-alert', 'role': 'alert', 'hidden': '' });
 		if (!this.bridge)
 			return rp.page(rp.title('network', '交換器與 VLAN'), rp.section('lan', '無法使用', `這台沒有名為 ${BRIDGE} 的橋接器。`));
+		/* Where there is a router mode, its page has this switch. */
+		this.autoWan = !!uci.get('wan-detect', 'main') && !uci.get('routermode', 'main');
 		this.status = h('ul', { 'class': 'rp-ports' });
 		this.loop = h('div', { 'class': 'rp-alert', 'role': 'status', 'hidden': '' }, h('p', {}, '有網路線接成迴圈，或同時接了備用線路。防迴圈已經擋下其中一個孔，網路可以正常使用。如果不是刻意接的，請拔掉多餘的線。'));
 		this.editor = h('div', {});
@@ -317,6 +325,8 @@ return view.extend({
 
 		return this.drawPorts(data[0]).then(() => rp.page(rp.title('network', '交換器與 VLAN'), this.errors, this.loop,
 			rp.section('lan', '網路孔', null, this.status),
+			this.autoWan ? rp.section('route', '自動辨識 WAN 孔', '數據機插在哪個孔，就把那個孔當成 WAN，其他孔都當 LAN。', h('div', { 'class': 'rp-form' },
+				rp.row('自動辨識', rp.toggle('s-auto', uci.get('wan-detect', 'main', 'enabled') === '1', '啟用'), '支援 PPPoE 和自動取得 IP。換孔後約一分鐘會恢復上網；目前的 WAN 能上網時不會變動。'))) : null,
 			rp.section('route', '防止迴圈（STP）', '網路線兩頭接到同一個網路時，整個網路會癱瘓。STP 會自動擋下多出來的那條路。', h('div', { 'class': 'rp-form' },
 				rp.row('防止迴圈', stp, '建議保持開啟。插線後要等約 20 秒才會通。'),
 				prio,

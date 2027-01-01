@@ -1,0 +1,4 @@
+# Not used on a router with /etc/config/routermode, which has an option of its own.
+config wan-detect 'main'
+	# Move the WAN to the Ethernet port where the provider answers.
+	option enabled '1'
