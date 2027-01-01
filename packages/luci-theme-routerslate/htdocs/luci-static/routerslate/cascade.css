@@ -85,6 +85,7 @@ header .showSide{flex:none;margin:0;top:0}
 .nav>.slide:has(a[href*="/panel-router/"]){--i:url(../resources/routerpanel/icons/router.webp)}
 .nav a[href$="/panel-wifi"]{--i:url(../resources/routerpanel/icons/wifi.webp)}
 .nav a[href$="/panel-family"]{--i:url(../resources/routerpanel/icons/guest.webp)}
+.nav a[href$="/panel-filter"]{--i:url(../resources/routerpanel/icons/adblock.webp)}
 .nav a[href$="/panel-vpn"]{--i:url(../resources/routerpanel/icons/vpn.webp)}
 .nav a[href$="/panel-switch"]{--i:url(../resources/routerpanel/icons/lan.webp)}
 .nav a[href$="/panel-easymesh"]{--i:url(../resources/routerpanel/icons/mesh.webp)}

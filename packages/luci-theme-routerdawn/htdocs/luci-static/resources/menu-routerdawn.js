@@ -5,7 +5,7 @@
 
 const GLYPHS = {
 	'panel-start': 'wand', 'panel-home': 'home', 'panel-map': 'map', 'panel-wifi': 'wifi', 'panel-setup': 'sliders', 'panel-easymesh': 'mesh',
-	'panel-mode': 'mode', 'panel-switch': 'ports', 'panel-family': 'guest', 'panel-vpn': 'vpn', 'panel-more': 'more',
+	'panel-mode': 'mode', 'panel-switch': 'ports', 'panel-family': 'guest', 'panel-filter': 'shield', 'panel-vpn': 'vpn', 'panel-more': 'more',
 	status: 'pulse', system: 'server', services: 'star', network: 'tree', nas: 'server', vpn: 'vpn', statistics: 'chart', logout: 'exit'
 };
 const $ = id => document.getElementById(id);

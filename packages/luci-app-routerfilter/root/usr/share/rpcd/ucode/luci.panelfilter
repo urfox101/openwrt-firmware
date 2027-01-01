@@ -1,0 +1,290 @@
+/*
+ * Pi-hole and the bouncer of CrowdSec for the page "routerpanel/filter".
+ * The password of Pi-hole never leaves the router through here.
+ *
+ * Copyright (C) 2026 stevenke1981
+ * SPDX-License-Identifier: Apache-2.0
+ */
+'use strict';
+
+import { access, chmod, mkdir, popen, readfile, rename, unlink, writefile } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as core from 'panelfilter.core';
+
+const ETC = '/etc/panelfilter', RUN = '/var/run/panelfilter';
+const LOGIN = `${ETC}/pihole.json`, SPARE = `${ETC}/fallback.json`;
+const SID = `${RUN}/sid`, REFUSED = `${RUN}/refused`, GRAVITY = `${RUN}/gravity`;
+const BOUNCER = '/etc/init.d/crowdsec-firewall-bouncer';
+const DEFAULT_SPARE = [ '1.1.1.1', '8.8.8.8' ];
+const ubus = connect();
+
+function load(path) {
+	try { return json(readfile(path)); } catch (e) { return null; }
+}
+
+/* Complete or not at all, and for root only. */
+function store(path, data) {
+	const tmp = `${path}.new`;
+	mkdir(ETC, 0o700);
+	return writefile(tmp, '') != null && chmod(tmp, 0o600) && writefile(tmp, sprintf('%J', data)) != null && rename(tmp, path);
+}
+
+function output(command) {
+	const p = popen(command, 'r'), text = p?.read('all') ?? '';
+	p?.close();
+	return text;
+}
+
+function http(o) {
+	const conf = `${RUN}/request`, body = `${RUN}/body`;
+	mkdir(RUN, 0o700);
+	if (o.data)
+		writefile(body, sprintf('%J', o.data));
+	writefile(conf, core.curl_config({ ...o, body: o.data ? body : null }));
+	const r = core.response(output(`curl -K ${conf} 2>/dev/null`));
+	unlink(conf);
+	unlink(body);
+	return r;
+}
+
+/* A refused password is not tried again until there is a new one, Pi-hole would lock us out. */
+function login(conf) {
+	const r = core.session(http({ url: `${conf.url}/api/auth`, method: 'POST', data: { password: conf.password } }));
+	if (r.sid != null)
+		writefile(SID, r.sid);
+	return r;
+}
+
+function logout(conf) {
+	const sid = readfile(SID);
+	if (conf && sid)
+		http({ url: `${conf.url}/api/auth`, method: 'DELETE', headers: { 'X-FTL-SID': sid } });
+	unlink(SID);
+}
+
+function pihole(path, method, data) {
+	const conf = load(LOGIN);
+	if (!conf?.url)
+		return { error: 'setup' };
+	let sid = readfile(SID);
+	for (let again = sid != null; ; again = false) {
+		if (sid == null) {
+			if (access(REFUSED))
+				return { error: 'password' };
+			const s = login(conf);
+			if (s.error == 'password' || s.error == 'totp')
+				writefile(REFUSED, '');
+			if (s.error)
+				return s;
+			sid = s.sid;
+		}
+		const r = http({ url: `${conf.url}/api/${path}`, method, data, headers: sid ? { 'X-FTL-SID': sid } : {} });
+		if (r.code == 401 && again) {
+			unlink(SID);
+			sid = null;
+			continue;
+		}
+		if (r.code >= 200 && r.code < 300)
+			return { body: r.body ?? {} };
+		return { error: !r.code ? 'down' : r.code == 401 ? 'password' : r.code == 404 ? 'missing' : r.code == 409 ? 'running' : 'answer',
+			detail: r.body?.error?.hint ?? r.body?.error?.message };
+	}
+}
+
+function updating() {
+	const pid = trim(readfile(`${GRAVITY}.pid`) ?? '');
+	return !!match(pid, /^[0-9]+$/) && index(readfile(`/proc/${pid}/cmdline`) ?? '', `${GRAVITY}.conf`) >= 0;
+}
+
+function pihole_status(conf) {
+	const out = { url: conf?.url };
+	const blocking = pihole('dns/blocking');
+	if (blocking.error)
+		return { ...out, error: blocking.error };
+	const summary = pihole('stats/summary'), top = pihole('stats/top_domains?blocked=true&count=8');
+	if (summary.error)
+		return { ...out, error: summary.error };
+	const last = load(`${GRAVITY}.json`), running = updating();
+	return { ...out, ...core.overview(summary.body, blocking.body, top.body),
+		update: running ? 'running' : last ? (summary.body.gravity?.last_update > last.before ? 'done' : 'failed') : null };
+}
+
+/* The first dnsmasq is the one for the home. */
+function dns_status(uci, host) {
+	const s = core.servers(uci.get('dhcp', '@dnsmasq[0]', 'server'), host);
+	return {
+		used: s.used, first: s.first, spare: s.spare,
+		strict: uci.get('dhcp', '@dnsmasq[0]', 'strictorder') == '1',
+		answers: s.used ? system(`timeout 2 nslookup -type=a pi.hole ${host} >/dev/null 2>&1`) == 0 : null
+	};
+}
+
+function bouncer(uci) {
+	let found = null;
+	uci.foreach('crowdsec', 'bouncer', s => { found ??= s; });
+	return found;
+}
+
+function lapi(s, query) {
+	return http({ url: `${rtrim(s.api_url ?? 'http://127.0.0.1:8080', '/')}/v1/decisions?${query}`, headers: { 'X-Api-Key': s.api_key ?? '' } });
+}
+
+const listed = (family, table) => int(trim(output(`nft list table ${family} ${table} 2>/dev/null | grep -o expires | wc -l`)), 10);
+
+function counters(family, table) {
+	try { return core.dropped(json(output(`nft -j list counters table ${family} ${table} 2>/dev/null`))); } catch (e) { return 0; }
+}
+
+function crowdsec_status(uci) {
+	const s = access(BOUNCER) ? bouncer(uci) : null;
+	if (!s)
+		return null;
+	const on = (v, otherwise) => (v ?? otherwise) == '1';
+	const code = lapi(s, 'ip=127.0.0.1').code;
+	return {
+		enabled: on(s.enabled, '0'), ipv4: on(s.ipv4, '1'), ipv6: on(s.ipv6, '1'), log: on(s.deny_log, '0'),
+		running: !!ubus.call('service', 'list', { name: 'crowdsec-firewall-bouncer' })?.['crowdsec-firewall-bouncer']?.instances?.instance1?.running,
+		server: !code ? 'down' : code == 200 ? 'ok' : code in [ 401, 403 ] ? 'key' : 'answer',
+		listed4: listed('ip', 'crowdsec'), listed6: listed('ip6', 'crowdsec6'),
+		dropped: counters('ip', 'crowdsec') + counters('ip6', 'crowdsec6')
+	};
+}
+
+/* The answer of rpcd does not wait for the service. */
+const later = command => system(`(sleep 1; ${command}) >/dev/null 2>&1 </dev/null &`) == 0;
+
+const methods = {
+	status: {
+		call: function() {
+			const uci = cursor(), conf = load(LOGIN), at = core.parse_url(conf?.url);
+			return { pihole: at ? pihole_status(conf) : { error: 'setup' }, dns: at ? dns_status(uci, at.host) : null, crowdsec: crowdsec_status(uci) };
+		}
+	},
+	connect: {
+		args: { url: '', password: '' },
+		call: function(req) {
+			const at = core.parse_url(req.args.url), old = load(LOGIN);
+			if (!at)
+				return { error: 'url' };
+			/* A password is only ever sent to the address it was given for. */
+			const password = req.args.password || (old?.url == at.url ? old.password : null);
+			if (!password)
+				return { error: 'nopassword' };
+			logout(old);
+			const s = login({ url: at.url, password });
+			if (s.error)
+				return s;
+			unlink(REFUSED);
+			unlink(`${GRAVITY}.json`);
+			return store(LOGIN, { url: at.url, password }) ? { ok: true } : { error: 'store' };
+		}
+	},
+	forget: {
+		call: function() {
+			logout(load(LOGIN));
+			unlink(LOGIN);
+			unlink(REFUSED);
+			return { ok: !access(LOGIN) };
+		}
+	},
+	blocking: {
+		args: { on: true, seconds: 0 },
+		call: function(req) {
+			const n = req.args.seconds;
+			const r = pihole('dns/blocking', 'POST', { blocking: !!req.args.on, timer: n > 0 && n <= 86400 ? n : null });
+			return r.error ? r : { ok: true };
+		}
+	},
+	domains: {
+		call: function() {
+			const r = pihole('domains');
+			return r.error ? r : { rules: core.rules(r.body.domains) };
+		}
+	},
+	domain_add: {
+		args: { type: '', domain: '', sub: true },
+		call: function(req) {
+			const domain = lc(trim(req.args.domain ?? ''));
+			if (!(req.args.type in [ 'allow', 'deny' ]) || !core.is_domain(domain))
+				return { error: 'domain' };
+			const r = pihole(`domains/${req.args.type}/${req.args.sub ? 'regex' : 'exact'}`, 'POST',
+				{ domain: req.args.sub ? core.wildcard(domain) : domain, comment: 'router', groups: [ 0 ], enabled: true });
+			const problem = r.detail ?? r.body?.processed?.errors?.[0]?.error;
+			if (problem)
+				return { error: index(problem, 'already') >= 0 ? 'exists' : 'answer', detail: problem };
+			return r.error ? r : { ok: true };
+		}
+	},
+	domain_remove: {
+		args: { type: '', kind: '', domain: '' },
+		call: function(req) {
+			const a = req.args;
+			if (!(a.type in [ 'allow', 'deny' ]) || !(a.kind in [ 'exact', 'regex' ]) || !a.domain)
+				return { error: 'domain' };
+			const r = pihole(`domains/${a.type}/${a.kind}/${core.encode(a.domain)}`, 'DELETE');
+			return r.error ? r : { ok: true };
+		}
+	},
+	/* Pi-hole stops when the connection ends, so curl stays until it is done. */
+	gravity: {
+		call: function() {
+			if (updating())
+				return { error: 'running' };
+			const s = pihole('stats/summary'), conf = load(LOGIN), sid = readfile(SID);
+			if (s.error)
+				return s;
+			const file = `${GRAVITY}.conf`;
+			writefile(file, core.curl_config({ url: `${conf.url}/api/action/gravity`, method: 'POST', time: 900, output: '/dev/null', headers: sid ? { 'X-FTL-SID': sid } : {} }));
+			writefile(`${GRAVITY}.json`, sprintf('%J', { before: s.body.gravity?.last_update ?? 0 }));
+			return system([ 'start-stop-daemon', '-S', '-b', '-m', '-p', `${GRAVITY}.pid`, '-x', '/usr/bin/curl', '--', '-K', file ]) == 0 ? { ok: true } : { error: 'start' };
+		}
+	},
+	lookup: {
+		args: { ip: '' },
+		call: function(req) {
+			const ip = trim(req.args.ip ?? ''), s = bouncer(cursor());
+			if (!iptoarr(ip))
+				return { error: 'ip' };
+			if (!s)
+				return { error: 'setup' };
+			const r = lapi(s, `ip=${ip}`);
+			return r.code == 200 ? { ip, decisions: core.decisions(r.body) } : { error: !r.code ? 'down' : r.code in [ 401, 403 ] ? 'key' : 'answer' };
+		}
+	},
+	/* Always a restart: a reload would leave the lists empty. */
+	crowdsec: {
+		args: { enabled: true, ipv4: true, ipv6: true, log: true },
+		call: function(req) {
+			const a = req.args, uci = cursor(), s = bouncer(uci);
+			if (!s)
+				return { error: 'setup' };
+			if (a.enabled && !a.ipv4 && !a.ipv6)
+				return { error: 'family' };
+			for (let k, v in { enabled: a.enabled, ipv4: a.ipv4, ipv6: a.ipv6, deny_log: a.log })
+				uci.set('crowdsec', s['.name'], k, v ? '1' : '0');
+			if (!uci.commit('crowdsec'))
+				return { error: 'store' };
+			return later(`${BOUNCER} ${a.enabled ? 'restart' : 'stop'}`) ? { ok: true } : { error: 'start' };
+		}
+	},
+	fallback: {
+		args: { on: true },
+		call: function(req) {
+			const uci = cursor(), at = core.parse_url(load(LOGIN)?.url), s = core.servers(uci.get('dhcp', '@dnsmasq[0]', 'server'), at?.host);
+			if (!at || !s.used)
+				return { error: 'unused' };
+			if (!!req.args.on == length(s.spare) > 0)
+				return { ok: true };
+			if (!req.args.on && !store(SPARE, s.spare))
+				return { error: 'store' };
+			const saved = load(SPARE);
+			uci.set('dhcp', '@dnsmasq[0]', 'server', req.args.on ? [ ...s.rest, ...(length(saved) ? saved : DEFAULT_SPARE) ] : s.rest);
+			if (!uci.commit('dhcp'))
+				return { error: 'store' };
+			return later('/etc/init.d/dnsmasq restart') ? { ok: true } : { error: 'start' };
+		}
+	}
+};
+
+return { 'luci.panelfilter': methods };

@@ -1,4 +1,5 @@
 # The main router with PPPoE.
+luci-app-routerfilter
 --
 tailscale
 luci-app-watchcat luci-i18n-watchcat-zh-tw
