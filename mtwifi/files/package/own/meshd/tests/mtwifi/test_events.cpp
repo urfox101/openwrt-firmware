@@ -35,6 +35,8 @@ TEST(Events, StationAnswer) {
 	EXPECT_EQ(report.info.tx_packets, 10U);
 	EXPECT_EQ(report.info.rx_packets, 20U);
 	EXPECT_TRUE(report.info.supports_btm);
+	EXPECT_FALSE(report.info.supports_beacon);
+	EXPECT_TRUE(only<StationReport>(parse_netlink(wapp_event(6, 12, client_info({.measures = true})))).info.supports_beacon);
 	EXPECT_FALSE(report.info.is_backhaul);
 }
 

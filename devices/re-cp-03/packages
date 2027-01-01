@@ -7,3 +7,4 @@ luci-app-wol luci-i18n-wol-zh-tw
 luci-app-statistics luci-i18n-statistics-zh-tw
 crowdsec-firewall-bouncer luci-app-crowdsec-firewall-bouncer luci-i18n-crowdsec-firewall-bouncer-zh-tw
 uboot-envtools
+kmod-nf-nathelper openssh-sftp-server tcpdump htop

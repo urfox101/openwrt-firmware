@@ -86,6 +86,7 @@ struct Client {
 	unsigned seconds{60};
 	std::uint32_t tx{1000}, rx{2000};
 	bool four_address{false};
+	bool measures{false};
 };
 inline Bytes client_info(const Client& client) {
 	Bytes out(95, 0);
@@ -101,6 +102,7 @@ inline Bytes client_info(const Client& client) {
 	put32(out, 28, 10);
 	put32(out, 32, 20);
 	out[63] = 0x80;
+	out[64] = client.measures ? 1 : 0;
 	put16(out, 82, 8);
 	out[85] = client.four_address ? 1 : 0;
 	return out;

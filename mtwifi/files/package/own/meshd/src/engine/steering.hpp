@@ -46,6 +46,8 @@ public:
 
 	void signal(const MacAddr& station, const MacAddr& bssid, int dbm, Time measured);
 	void beacon(const MacAddr& station, const MacAddr& bssid, int dbm, Time now);
+	// The station cannot measure, so there is no point in asking again soon.
+	void beacon_unsupported(const MacAddr& station, Time now);
 	void capability(const MacAddr& station, bool supports_btm, Time now);
 	void btm_status(const MacAddr& station, std::uint8_t status, Time now);
 	// The agent does not know the station (any more).
@@ -73,6 +75,7 @@ private:
 		int band_questions{0};  // about 5 GHz, unanswered so far
 		std::optional<bool> supports_btm;
 		std::optional<Time> asked_capability, asked_beacon;
+		std::optional<Time> no_beacon_until;
 		std::uint32_t next_channel{0};  // which of the possible channels to ask about next
 		std::map<MacAddr, Reading> beacons;
 		std::optional<Attempt> attempt;

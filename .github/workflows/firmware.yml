@@ -7,6 +7,9 @@ on:
         description: Only test netifd on the archived EA0326GMP 9247e23 image
         type: boolean
         default: false
+      packages:
+        description: 'Only compile these packages for the EA0326GMP, no images (such as: own/meshd mtk/drivers/mt_wifi)'
+        default: ''
       version:
         description: Try another OpenWrt release (empty = the one in VERSION)
         default: ''
@@ -102,9 +105,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [ ea0326gmp, re-cp-03 ]
+        device: ${{ fromJSON(inputs.packages && '["ea0326gmp"]' || '["ea0326gmp", "re-cp-03"]') }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
+      ONLY: ${{ inputs.packages }}
       CCACHE_DIR: ${{ github.workspace }}/ccache
       CCACHE_MAXSIZE: 2G
     steps:
@@ -112,6 +116,7 @@ jobs:
 
       # Nothing changed for the kernel: take the one from last time.
       - id: finished
+        if: ${{ !inputs.packages }}
         uses: actions/cache@v4
         with:
           path: kernel-out
@@ -131,9 +136,9 @@ jobs:
           git clone -q --depth 1 -b "v$VERSION" https://github.com/openwrt/openwrt.git openwrt
           sh mtwifi/prepare.sh openwrt
           base=https://downloads.openwrt.org/releases/$VERSION/targets/mediatek/filogic
-          wget -nv "$base/sha256sums"
+          wget -nv --tries=5 --waitretry=20 --retry-on-http-error=502,503,504 "$base/sha256sums"
           name=$(sed -n 's/.*\*\(openwrt-toolchain-.*\.tar\.zst\)$/\1/p' sha256sums)
-          wget -nv "$base/$name"
+          wget -nv --tries=5 --waitretry=20 --retry-on-http-error=502,503,504 "$base/$name"
           grep -F "$name" sha256sums | sha256sum -c -
           mkdir toolchain && tar -xf "$name" --strip-components=1 -C toolchain && rm "$name"
 
@@ -164,7 +169,7 @@ jobs:
           sh mtwifi/build-kernel.sh openwrt ${{ matrix.device }} "$(echo "$PWD"/toolchain/toolchain-*)" kernel-out
 
       - name: Test MTK RX attribution and counters
-        if: steps.finished.outputs.cache-hit != 'true'
+        if: steps.finished.outputs.cache-hit != 'true' && (!inputs.packages || contains(inputs.packages, 'mtk/drivers/mt_wifi'))
         run: python3 tests/mtwifi-rx.py openwrt/dl/mt79xx_20250408-705eb4.tar.xz
 
       - id: state
@@ -182,7 +187,7 @@ jobs:
           key: tools3-${{ env.VERSION }}
 
       - name: Keep downloads and ccache
-        if: always() && steps.state.outputs.tools == 'ready'
+        if: always() && steps.state.outputs.tools == 'ready' && !inputs.packages
         uses: actions/cache/save@v4
         with:
           path: |
@@ -200,14 +205,14 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: kernel-${{ matrix.device }}
+          name: ${{ inputs.packages && 'packages' || 'kernel' }}-${{ matrix.device }}
           path: kernel-out/
           if-no-files-found: error
 
   image:
     needs: [ check, kernel ]
     # The variant with the official kernel does not depend on ours.
-    if: ${{ !cancelled() && needs.check.result == 'success' }}
+    if: ${{ !cancelled() && needs.check.result == 'success' && !inputs.packages }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -229,7 +234,7 @@ jobs:
         run: |
           base=https://downloads.openwrt.org/releases/$VERSION/targets/mediatek/filogic
           name=openwrt-imagebuilder-$VERSION-mediatek-filogic.Linux-x86_64.tar.zst
-          wget -nv "$base/$name" "$base/sha256sums"
+          wget -nv --tries=5 --waitretry=20 --retry-on-http-error=502,503,504 "$base/$name" "$base/sha256sums"
           grep -F "$name" sha256sums | sha256sum -c -
           mkdir ib && tar -xf "$name" --strip-components=1 -C ib && rm "$name"
 

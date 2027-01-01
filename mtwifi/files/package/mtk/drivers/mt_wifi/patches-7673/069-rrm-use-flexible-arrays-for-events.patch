@@ -1,0 +1,62 @@
+Subject: [PATCH] mtk: mt_wifi: use flexible arrays for RRM events
+
+The RRM events are allocated with room for their data, but declare it as an
+array of zero elements. Since Linux 6.5 such an array has no space at all for
+FORTIFY_SOURCE, so the first beacon request and the first beacon report log
+
+  memmove: detected field-spanning write (size 141) of single field
+  "Event->Data" at rrm_send_beacon_req_param
+  memcpy: detected field-spanning write (size 26) of single field
+  "data->bcn_rsp" at wext_send_bcn_rsp_event
+
+Declare flexible array members instead. The layout and size of the structures
+do not change.
+---
+--- a/mt_wifi/embedded/include/oid.h
++++ b/mt_wifi/embedded/include/oid.h
+@@ -2184,14 +2184,14 @@
+ typedef struct GNU_PACKED rrm_event_s {
+ 	UINT8 event_id;
+ 	UINT32 event_len;
+-	UINT8 event_body[0];
++	UINT8 event_body[];
+ } rrm_event_t, *p_rrm_event_t;
+ 
+ struct GNU_PACKED nr_req_data {
+ 	UINT32 ifindex;
+ 	UCHAR peer_mac_addr[6];
+ 	UINT32 nr_req_len;
+-	UCHAR nr_req[0];
++	UCHAR nr_req[];
+ };
+ 
+ typedef struct GNU_PACKED nr_rsp_data_s {
+@@ -2270,7 +2270,7 @@
+ 	UINT32 ifindex;
+ 	UINT8 peer_address[6];
+ 	UINT32 bcn_rsp_len;
+-	UINT8 bcn_rsp[0];
++	UINT8 bcn_rsp[];
+ } bcn_rsp_data_t, *p_bcn_rsp_data_t;
+ 
+ /**
+--- a/mt_wifi/embedded/include/rrm_cmm.h
++++ b/mt_wifi/embedded/include/rrm_cmm.h
+@@ -171,7 +171,7 @@
+ 	UINT8 measuretype;
+ 	UINT8 stamac[MAC_ADDR_LEN];
+ 	UINT16 DataLen;
+-	UCHAR Data[0];
++	UCHAR Data[];
+ } BCN_EVENT_DATA, *PBCN_EVENT_DATA;
+ 
+ /*this struct is used for mlme*/
+@@ -180,7 +180,7 @@
+ 	UINT8 MeasureReqToken;
+ 	UINT8 stamac[MAC_ADDR_LEN];
+ 	UINT16 DataLen;
+-	UCHAR Data[0];
++	UCHAR Data[];
+ } NR_EVENT_DATA, *PNR_EVENT_DATA;
+ 
+ typedef struct GNU_PACKED _RRM_FRAME {

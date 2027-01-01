@@ -72,6 +72,7 @@ StationReport station_report(StationReport::Kind kind, std::uint32_t ifindex, co
 	report.info.tx_packets = station.tx_packets;
 	report.info.rx_packets = station.rx_packets;
 	report.info.supports_btm = (station.capabilities & abi::kStationSupportsBtm) != 0;
+	report.info.supports_beacon = (station.capabilities & abi::kStationSupportsBeacon) != 0;
 	return report;
 }
 

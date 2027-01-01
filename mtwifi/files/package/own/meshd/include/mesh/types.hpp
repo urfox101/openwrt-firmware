@@ -79,6 +79,7 @@ struct StationInfo {
 	std::uint32_t tx_packets{0};
 	std::uint32_t rx_packets{0};
 	bool supports_btm{false};
+	bool supports_beacon{false};  // can measure other access points for us (802.11k)
 	bool is_backhaul{false};  // another mesh unit, never steer it
 };
 

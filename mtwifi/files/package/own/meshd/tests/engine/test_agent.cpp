@@ -256,6 +256,28 @@ TEST_F(AgentTest, BeaconReportOrEmptyReport) {
 	EXPECT_TRUE(reports[0].find<tlv::BeaconMetricsResponse>()->reports.empty());
 }
 
+TEST_F(AgentTest, NoBeaconRequestForAStationWithoutMeasurements) {
+	tlv::BeaconMetricsQuery query;
+	query.station = kPhone;
+	query.op_class = 115;
+	query.channel = 44;
+	const auto order = message(MessageType::beacon_metrics_query).add(query);
+	unit.radio.join(kPhone, unit.radio.bssid(1)).supports_beacon = false;
+	const auto status = [&] {
+		ask(order, MessageType::ack);
+		world.run(300ms);
+		const auto reports = boss.take(MessageType::beacon_metrics_response);
+		return reports.empty() ? -1 : int{reports[0].find<tlv::BeaconMetricsResponse>()->status};
+	};
+	EXPECT_EQ(status(), 0x80);
+	EXPECT_TRUE(unit.radio.beacon.empty());
+	// A driver that fails says nothing about the station.
+	unit.radio.join(kPhone, unit.radio.bssid(1));
+	unit.radio.beacon_works = false;
+	EXPECT_EQ(status(), 0xC0);
+	EXPECT_EQ(unit.radio.beacon.size(), 1U);
+}
+
 TEST_F(AgentTest, NotificationsAreJoinedButNoneIsLost) {
 	const auto a = unit.radio.bssid(0), b = unit.radio.bssid(1);
 	boss.heard.clear();

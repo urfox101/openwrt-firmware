@@ -598,6 +598,19 @@ TEST(Simulation, SteersAwayFromTheController) {
 	EXPECT_EQ(home.main.radio.btm.size(), 1U);
 }
 
+TEST(Simulation, PhoneThatCannotMeasureIsAskedOnce) {
+	Home home{false};
+	home.start_approved();
+	home.main.controller->set_steering(steering_on());
+	home.obedient_phone({{&home.second, -50}});
+	home.phone_joins(home.first, -82);
+	home.first.radio.clients.back().supports_beacon = false;
+	home.run(10min);
+	EXPECT_TRUE(home.first.radio.beacon.empty());
+	EXPECT_TRUE(home.first.radio.btm.empty());
+	EXPECT_TRUE(home.first.radio.has(kPhone));
+}
+
 TEST(Simulation, SteeringOffDoesNotEvenAsk) {
 	Home home{false};
 	home.start_approved();

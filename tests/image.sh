@@ -68,6 +68,8 @@ for s in $services; do
 	find "$root/etc/rc.d" -name "S??$s" | grep -q . || { echo "$s is not enabled"; exit 1; }
 done
 if [ "$device" = re-cp-03 ]; then
+	modules="$modules nf_nat_ftp pppoe"
+	test -x "$root/usr/sbin/pppd"
 	# Saving its page reloads the bouncer, which would leave the list of blocked addresses empty.
 	test -x "$root/usr/bin/cs-firewall-bouncer"
 	sudo chroot "$root" /qemu /bin/busybox sh /etc/uci-defaults/50-crowdsec

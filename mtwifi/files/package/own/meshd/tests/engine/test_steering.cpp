@@ -93,6 +93,24 @@ TEST_F(SteeringTest, NoBlindMoves) {
 	EXPECT_LE(count<Steering::AskBeacon>(), 10U);  // at most one a minute
 }
 
+TEST_F(SteeringTest, StationsThatCannotMeasureAreSeldomAsked) {
+	target_dbm.reset();
+	run(40s);
+	ASSERT_EQ(count<Steering::AskBeacon>(), 1U);
+	steering.beacon_unsupported(kPhone, now);
+	run(59min);
+	EXPECT_EQ(count<Steering::AskBeacon>(), 1U);
+	// Another access point may offer more.
+	clients[0].bssid = mac(11);
+	run(60s);
+	EXPECT_EQ(count<Steering::AskBeacon>(), 2U);
+	steering.beacon_unsupported(kPhone, now);
+	run(58min);
+	EXPECT_EQ(count<Steering::AskBeacon>(), 2U);
+	run(4min);
+	EXPECT_GE(count<Steering::AskBeacon>(), 3U);
+}
+
 TEST_F(SteeringTest, TargetHasToBeClearlyBetter) {
 	target_dbm = -71;
 	run(300s);

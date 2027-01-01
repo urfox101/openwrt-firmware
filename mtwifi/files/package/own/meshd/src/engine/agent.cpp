@@ -936,6 +936,8 @@ void Agent::Impl::on_beacon_query(const Received& order, Time now) {
 	if (station == list.end()) return out.ack(order, {tlv::ErrorCode{kReasonNotAssociated, query->station}}, now);
 	out.ack(order, {}, now);
 	if (repeated(order, now)) return;
+	// The driver would only write an error to the log.
+	if (station->is_backhaul || !station->supports_beacon) return report_beacons(query->station, kBeaconUnsupported, {}, now);
 
 	BeaconRequest request{query->station, query->op_class, query->channel, query->bssid, query->ssid};
 	if (request.channel == 0xFF) {
@@ -949,9 +951,9 @@ void Agent::Impl::on_beacon_query(const Received& order, Time now) {
 	}
 	if (beacon_pending.size() >= kMaxPending && !beacon_pending.contains(query->station)) return report_beacons(query->station, kBeaconUnspecified, {}, now);
 	beacon_pending.insert_or_assign(query->station, now + kBeaconTimeout);
-	if (station->is_backhaul || !radio.request_beacon_report(request)) {
+	if (!radio.request_beacon_report(request)) {
 		beacon_pending.erase(query->station);
-		report_beacons(query->station, kBeaconUnsupported, {}, now);
+		report_beacons(query->station, kBeaconUnspecified, {}, now);
 	}
 }
 

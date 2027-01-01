@@ -39,6 +39,7 @@ constexpr std::size_t kMaxClients{256};
 constexpr std::size_t kMaxNeighbors{32};
 constexpr std::size_t kMaxInterfaces{64};
 constexpr std::uint8_t kMaxRcpi{220};
+constexpr std::uint8_t kBeaconStatusMask{0xC0}, kBeaconUnsupported{0x80};
 
 // Extended capabilities bit 19 (BSS transition) in the body of an association
 // request; those of a reassociation have the present AP in front of the elements.
@@ -522,6 +523,7 @@ void Controller::Impl::on_client_capability(const Node& node, const Cmdu& cmdu, 
 void Controller::Impl::on_beacons(const Node& node, const Cmdu& cmdu, Time now) {
 	const auto response = cmdu.find<tlv::BeaconMetricsResponse>();
 	if (!response || !node.clients.contains(response->station)) return;
+	if ((response->status & kBeaconStatusMask) == kBeaconUnsupported) return steering.beacon_unsupported(response->station, now);
 	const auto is_ours = [this](const MacAddr& bssid) {
 		return std::ranges::any_of(nodes, [&](const auto& entry) {
 			return entry.second.approved && std::ranges::any_of(entry.second.networks, [&](const Network& item) { return item.bss.bssid == bssid; });

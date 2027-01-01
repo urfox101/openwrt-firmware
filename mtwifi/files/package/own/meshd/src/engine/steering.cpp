@@ -10,6 +10,7 @@ using std::chrono::seconds;
 
 constexpr seconds kFresh{30};
 constexpr seconds kBeaconInterval{60};
+constexpr minutes kUnsupportedInterval{60};
 constexpr seconds kCapabilityInterval{30};
 constexpr seconds kMoveTimeout{10};
 constexpr minutes kLongestQuiet{80};
@@ -65,6 +66,11 @@ void Steering::beacon(const MacAddr& mac, const MacAddr& bssid, int dbm, Time no
 	auto& beacons = found->second.beacons;
 	std::erase_if(beacons, [now](const auto& entry) { return now - entry.second.when >= kFresh; });
 	if (beacons.contains(bssid) || beacons.size() < kMaxBeacons) beacons.insert_or_assign(bssid, Reading{dbm, now});
+}
+
+void Steering::beacon_unsupported(const MacAddr& mac, Time now) {
+	const auto found = stations_.find(mac);
+	if (found != stations_.end() && found->second.asked_beacon) found->second.no_beacon_until = now + kUnsupportedInterval;
 }
 
 void Steering::capability(const MacAddr& mac, bool supports_btm, Time /*now*/) {
@@ -128,6 +134,7 @@ std::vector<Steering::Action> Steering::tick(const std::vector<Client>& clients,
 			station->strong_since.reset();
 			station->band_questions = 0;
 			station->beacons.clear();
+			station->no_beacon_until.reset();  // what it offers can differ from one access point to the next
 		}
 		follow_attempt(client.station, *station, now);
 		if (settings_.enabled && !client.is_backhaul)
@@ -215,6 +222,7 @@ std::optional<Steering::Action> Steering::move(const Client& client, Station& st
 }
 
 std::optional<Steering::Action> Steering::ask_beacon(const Client& client, Station& station, const std::vector<const Target*>& targets, Time now) {
+	if (station.no_beacon_until && now < *station.no_beacon_until) return std::nullopt;
 	if (station.asked_beacon && now - *station.asked_beacon < kBeaconInterval) return std::nullopt;
 	// One question covers one channel, so take turns. 5 GHz first.
 	std::map<std::uint8_t, std::vector<const Target*>, std::greater<>> channels;

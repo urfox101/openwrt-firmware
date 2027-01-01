@@ -1,6 +1,7 @@
 #!/bin/sh
 # Compile the kernel, its modules and the few programs that need them. Everything else comes from OpenWrt.
 # Usage: build-kernel.sh <prepared openwrt directory> <device> <toolchain directory> <output directory>
+# With ONLY="own/meshd ..." (from config/directories) only the packages of these directories, and no kernel image.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 src=$(cd "$1" && pwd)
@@ -17,6 +18,15 @@ list() { sed -e '/^#/d' "$here/config/$1" | tr '\n' ' '; }
 modules=$(list modules)
 programs=$(list programs)
 dirs=$(list directories)
+only=${ONLY:-}
+if [ -n "$only" ]; then
+	set -f
+	for d in $only; do
+		case " $dirs " in *" $d "*) ;; *) echo "::error::$d is not in config/directories"; exit 1 ;; esac
+	done
+	set +f
+	dirs="kernel/linux $only"  # the other packages depend on its modules
+fi
 
 driver_settings=$(sed -n '/^CONFIG_/p; /^# CONFIG_.* is not set$/p' "$here/config/driver" "$here/config/driver-$device")
 
@@ -82,6 +92,17 @@ for d in $dirs; do
 	echo "::endgroup::"
 done
 [ "$failed" = 0 ] || exit 1
+if [ -n "$only" ]; then
+	rm -rf "${out:?}"/*
+	for d in $only; do
+		for p in $(sed -n -e 's/^define Package\/\([A-Za-z0-9_.-]*\)$/\1/p' -e 's/^define KernelPackage\/\([A-Za-z0-9_.-]*\)$/kmod-\1/p' "package/$d/Makefile"); do
+			find bin -name "$p-[0-9]*.apk" -exec cp {} "$out/" \;
+		done
+	done
+	cp staging_dir/target-*/kernel.version "$out/kernel.version"
+	(cd "$out" && sha256sum -- *.apk > SHA256SUMS && cat kernel.version SHA256SUMS)
+	exit 0
+fi
 echo "::group::Kernel image"
 linux=$(echo "$src"/build_dir/target-*/linux-mediatek_filogic)
 version=$(echo "$linux"/linux-[0-9]*)
