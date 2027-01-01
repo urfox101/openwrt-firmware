@@ -24,6 +24,10 @@ for x in nft vpn forced plain inspected chat; do
 	uc -L /t/packages/luci-app-parental/root/usr/share/ucode /t/packages/luci-app-parental/tests/logic_test.uc $x > /tmp/rules.nft
 	sudo nft -c -f /tmp/rules.nft || { echo "rules $x"; exit 1; }
 done
+for x in cone symmetric restricted; do
+	uc -L /t/packages/luci-app-routerpanel-home/root/usr/share/ucode /t/packages/luci-app-routerpanel-home/tests/nat_test.uc $x > /tmp/nat.nft
+	sudo nft -c -f /tmp/nat.nft || { echo "NAT rules $x"; exit 1; }
+done
 if [ "$variant" = mtwifi ]; then
 	uc -L /t/packages/luci-app-parental/root/usr/share/ucode /t/packages/luci-app-parental/tests/logic_test.uc chat > /tmp/chat.nft
 	uc -L /t/packages/luci-app-parental/root/usr/share/ucode /t/packages/luci-app-parental/tests/logic_test.uc apps > /tmp/chat.apps
@@ -39,7 +43,7 @@ for f in "$root"/usr/sbin/*; do
 done
 
 pages="home wifi map parental tailscale wireguard switch"
-services="netguard netguard-vpn panel-stats portvlan"
+services="netguard netguard-vpn panel-nat panel-stats portvlan"
 modules="wireguard tun"
 [ "$device" != ea0326gmp ] || pages="$pages mode guest more adguard protect"
 case $variant in

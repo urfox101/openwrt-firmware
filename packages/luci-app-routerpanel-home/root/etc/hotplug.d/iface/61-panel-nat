@@ -1,0 +1,2 @@
+# The device of the WAN can change, as with wan-detect.
+[ "$ACTION" = ifup ] && [ "$INTERFACE" != loopback ] && /etc/init.d/panel-nat enabled && /usr/sbin/panel-nat apply

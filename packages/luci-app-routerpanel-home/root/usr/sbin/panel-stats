@@ -11,6 +11,7 @@ import * as ubus from 'ubus';
 import * as uloop from 'uloop';
 import { cursor } from 'uci';
 import { plain_ip, parse_flow, parse_net, in_net, view_flow, flow_key, added, add_average, add_usage, forget_old, cpu_load } from 'panelstats';
+import { MODES, valid_mode } from 'panelnat';
 
 const SAVED = '/etc/panel-stats.json', PING = '/var/run/panel-stats.ping', SYS = '/sys/class/net';
 const WATCHED = 5, ALONE = 15, SAVE_EVERY = 3600, ONLINE = 600, SPARK = 24;
@@ -368,11 +369,24 @@ function home() {
 		cpu: { load: cpu?.load, cores: length(filter(split(fs.readfile('/proc/cpuinfo'), '\n'), l => substr(l, 0, 9) == 'processor')) },
 		memory: info.memory, disk: disk ? { total: disk.blocks * disk.bsize, free: disk.bavail * disk.bsize } : null, temperatures: temperatures(),
 		offload: read('/sys/kernel/debug/hnat/hook_toggle') == 'enabled' ? 'hardware' : uci.get('firewall', '@defaults[0]', 'flow_offloading') == '1' ? 'software' : null,
-		congestion: read('/proc/sys/net/ipv4/tcp_congestion_control'), fullcone: uci.get('firewall', '@defaults[0]', 'fullcone') == '1',
+		congestion: read('/proc/sys/net/ipv4/tcp_congestion_control'), nat: valid_mode(uci.get('panelnat', 'main', 'mode')), nat_active: read('/var/run/panel-nat.mode') ?? 'restricted',
 		accounting: accounting(uci), wifi: map(filter(sort(keys(wifi)), i => !wifi[i].hidden), i => wifi[i]),
 		mesh: mesh.nodes ? { nodes: mesh.nodes, role: mesh.role, agent: mesh.agent } : null,
 		ports: ports(), usb: usb(), devices: devices()
 	};
+}
+
+/* Returns what is in use afterwards. */
+function set_nat(mode) {
+	if (index(MODES, mode) < 0)
+		return { error: 'mode' };
+	const uci = cursor();
+	if (!uci.get('panelnat', 'main'))
+		uci.set('panelnat', 'main', 'nat');
+	uci.set('panelnat', 'main', 'mode', mode);
+	uci.commit('panelnat');
+	const failed = system('/usr/sbin/panel-nat apply') != 0;
+	return { nat: mode, nat_active: read('/var/run/panel-nat.mode') ?? 'restricted', ...(failed ? { error: 'rules' } : {}) };
 }
 
 function traffic(range) {
@@ -403,7 +417,8 @@ const WEB = { ubus_rpc_session: '' };
 conn.publish('panel.stats', {
 	home: { args: WEB, call: () => home() },
 	traffic: { args: { ...WEB, range: '' }, call: req => traffic(req.args.range) },
-	connections: { args: WEB, call: () => connections() }
+	connections: { args: WEB, call: () => connections() },
+	set_nat: { args: { ...WEB, mode: '' }, call: req => set_nat(req.args.mode) }
 });
 uloop.signal('TERM', () => uloop.end());
 uloop.signal('INT', () => uloop.end());
