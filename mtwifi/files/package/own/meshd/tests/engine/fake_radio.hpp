@@ -96,6 +96,7 @@ public:
 		item.downlink_mbps = 100;
 		item.uplink_mbps = 50;
 		item.supports_btm = true;
+		item.supports_beacon = true;
 		clients.push_back(item);
 		return clients.back();
 	}

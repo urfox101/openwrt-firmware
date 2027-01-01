@@ -52,6 +52,7 @@ inline constexpr std::uint8_t kRoleBackhaul{0x40};
 
 inline constexpr std::uint8_t kStationConnected{2};
 inline constexpr std::uint16_t kStationSupportsBtm{0x0080};  // in StationInfo::capabilities
+inline constexpr std::uint16_t kStationSupportsBeacon{0x0100};
 
 inline constexpr char kMapModeWanted{'3'};
 
