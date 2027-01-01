@@ -136,9 +136,9 @@ jobs:
           git clone -q --depth 1 -b "v$VERSION" https://github.com/openwrt/openwrt.git openwrt
           sh mtwifi/prepare.sh openwrt
           base=https://downloads.openwrt.org/releases/$VERSION/targets/mediatek/filogic
-          wget -nv "$base/sha256sums"
+          wget -nv --tries=5 --waitretry=20 --retry-on-http-error=502,503,504 "$base/sha256sums"
           name=$(sed -n 's/.*\*\(openwrt-toolchain-.*\.tar\.zst\)$/\1/p' sha256sums)
-          wget -nv "$base/$name"
+          wget -nv --tries=5 --waitretry=20 --retry-on-http-error=502,503,504 "$base/$name"
           grep -F "$name" sha256sums | sha256sum -c -
           mkdir toolchain && tar -xf "$name" --strip-components=1 -C toolchain && rm "$name"
 
@@ -234,7 +234,7 @@ jobs:
         run: |
           base=https://downloads.openwrt.org/releases/$VERSION/targets/mediatek/filogic
           name=openwrt-imagebuilder-$VERSION-mediatek-filogic.Linux-x86_64.tar.zst
-          wget -nv "$base/$name" "$base/sha256sums"
+          wget -nv --tries=5 --waitretry=20 --retry-on-http-error=502,503,504 "$base/$name" "$base/sha256sums"
           grep -F "$name" sha256sums | sha256sum -c -
           mkdir ib && tar -xf "$name" --strip-components=1 -C ib && rm "$name"
 
