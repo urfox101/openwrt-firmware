@@ -58,6 +58,8 @@ import json, sys
 d = json.load(sys.stdin)
 assert d["name"] == "mtwifi" and d["device"] and d["iface"], d'
 	for f in /usr/sbin/meshd /usr/sbin/switch /usr/sbin/iwpriv /usr/sbin/appguard; do test -x "$root$f" || { echo "no $f"; exit 1; }; done
+	# Without this, uploads through the NAT engine stall.
+	grep -qx "net.netfilter.nf_conntrack_tcp_be_liberal=1" "$root/etc/sysctl.d/20-hnat-conntrack.conf" || { echo "no sysctl for HNAT"; exit 1; }
 	# Every module has to be made for the one kernel of the image.
 	test "$(ls "$root/lib/modules" | wc -l)" = 1
 	;;
