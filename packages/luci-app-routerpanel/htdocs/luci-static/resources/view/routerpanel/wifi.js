@@ -9,6 +9,14 @@ const SECURITY = [ [ 'sae-mixed', 'WPA2 / WPA3' ], [ 'psk2', 'WPA2' ], [ 'sae', 
 const WIDTHS = { '2g': [ 'HE20', 'HE40' ], '5g': [ 'HE20', 'HE40', 'HE80', 'HE160' ], '6g': [ 'HE20', 'HE40', 'HE80', 'HE160' ] };
 const CHANNELS = { '2g': [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 ], '5g': [ 36, 40, 44, 48, 149, 153, 157, 161 ], '6g': [] };
 
+/* The controller of the mesh moves devices from -72 dBm on, so this has to stay well below.
+ * On 2.4 GHz there are devices that are always weak and have nowhere else to go. */
+const kickLevels = band => {
+	const best = band === '2g' ? '0' : '-82';
+	return [ [ '0', '關閉' ], [ '-85', '-85 dBm' ], [ '-82', '-82 dBm' ], [ '-80', '-80 dBm' ], [ '-75', '-75 dBm（容易斷線）' ], [ '-70', '-70 dBm（很容易斷線）' ] ]
+		.map(([ v, text ]) => [ v, v === best ? `${text}（建議）` : text ]);
+};
+
 const bytes = s => new TextEncoder().encode(s).length;
 const val = id => document.getElementById(id).value;
 const checked = id => document.getElementById(id).checked;
@@ -105,20 +113,23 @@ return view.extend({
 			kv: all('ieee80211k') && (mt || all('bss_transition')),
 			fast: all('ieee80211r'),
 			domain: (aps.find(a => a.mobility_domain) || {}).mobility_domain || 'a326',
-			kick: String((mt ? (aps[0] || {}).kicklow : steer && steer.min_snr) || '0')
+			kicks: mt ? this.radios.filter(r => r.ap).map(r => ({ id: `roam-kick-${r.name}`, band: r.band, ap: r.ap['.name'], now: String(r.ap.kicklow || '0') })) : [],
+			kick: String(steer && steer.min_snr || '0')
 		};
 	},
 
 	roamingSection() {
 		const m = this.roam = this.roaming();
-		const levels = [ [ '0', '關閉' ], [ '-80', '-80 dBm（只剔除很弱的）' ], [ '-75', '-75 dBm（建議）' ], [ '-70', '-70 dBm（積極切換）' ] ];
+		const kickHint = '訊號低於這個值就中斷連線，讓裝置改連別台。附近沒有別台時會斷線，請改用較低的值。';
 		const domain = rp.row('漫遊群組代碼', rp.input('roam-domain', m.domain, { 'maxlength': 4 }), '4 個 0-9、a-f 的字。每台分享器要填一樣的代碼。');
 		domain.hidden = !m.fast;
 		return rp.section('route', '漫遊', '走動時讓裝置換到訊號較好的分享器。每台分享器的 Wi-Fi 名稱、密碼和加密方式都要相同。', h('div', { 'class': 'rp-form' },
 			rp.row('漫遊協助', rp.toggle('roam-kv', m.kv, m.mt ? '啟用 802.11k' : '啟用 802.11k / 802.11v'), '告訴裝置附近有哪些分享器可以換。'),
 			m.mt ? null : rp.row('快速漫遊', rp.toggle('roam-fast', m.fast, '啟用 802.11r', ev => { domain.hidden = !ev.target.checked; }), '切換時少斷線。少數舊裝置會連不上，遇到時請關閉。'),
 			m.mt ? null : domain,
-			m.mt || m.steer ? rp.row('剔除弱訊號裝置', rp.select('roam-kick', levels, m.kick), '訊號低於這個值就中斷連線，讓裝置改連別台。附近沒有別台時會斷線，請改用較低的值。') : null));
+			m.kicks.map(k => rp.row(`剔除弱訊號裝置（${rp.bandName(k.band)}）`, rp.select(k.id, kickLevels(k.band), k.now),
+				k.band === '2g' ? '離得遠的裝置常常只有 2.4 GHz 可用，建議關閉。' : kickHint)),
+			!m.mt && m.steer ? rp.row('剔除弱訊號裝置', rp.select('roam-kick', kickLevels('5g'), m.kick), kickHint) : null));
 	},
 
 	/* mt_wifi only. OFDMA and MU-MIMO belong to each network, beamforming to the radio. */
@@ -179,9 +190,8 @@ return view.extend({
 					put(a['.name'], 'ft_psk_generate_local', '1');
 				}
 			}
-			if (m.mt && val('roam-kick') !== m.kick)
-				put(a['.name'], 'kicklow', val('roam-kick'));
 		});
+		m.kicks.forEach(k => { if (val(k.id) !== k.now) put(k.ap, 'kicklow', val(k.id)); });
 		return !m.mt && m.steer && val('roam-kick') !== m.kick &&
 			rp.put('usteer', m.steer['.name'], 'min_snr', val('roam-kick') === '0' ? null : val('roam-kick')) ? 1 : 0;
 	},

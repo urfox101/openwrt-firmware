@@ -27,7 +27,7 @@ function panel() {
 	} };
 	const uci = {
 		load: async name => { if (name === 'usteer' || name === 'routermode') throw Error('not installed'); },
-		sections: (_, type) => configs[type], get: () => undefined
+		sections: (_, type) => configs[type] || [], get: () => undefined
 	};
 	const base = { extend: o => o };
 	const env = {
@@ -139,4 +139,36 @@ test('pages that are switched off count as missing', () => {
 	assert.equal(rp.available(tree, 'admin/a/b'), false);
 	assert.equal(rp.available(tree, 'admin/c'), true);
 	assert.equal(rp.available({}, 'admin'), false);
+});
+
+/* Just enough of a page: fields can be found by id and have a value. */
+function wifiPage(p) {
+	const fields = {};
+	p.document.getElementById = id => fields[id];
+	const rp = p.rp, rows = {};
+	rp.select = (id, options, value) => fields[id] = { id, options, value };
+	rp.toggle = (id, on) => fields[id] = { id, checked: !!on };
+	rp.input = (id, value) => fields[id] = { id, value };
+	rp.row = (label, field) => rows[label] = field;
+	rp.section = (...x) => x;
+	rp.h = (...x) => x;
+	return { fields, rows, view: p.view('wifi') };
+}
+
+test('each band has its own threshold for weak devices, and saving leaves the other one alone', async () => {
+	const p = panel(), ifaces = p.configs['wifi-iface'];
+	ifaces[0].kicklow = '0';
+	ifaces[1].kicklow = '-82';
+	const { fields, rows, view } = wifiPage(p);
+	view.radios = await view.load();
+	view.roamingSection();
+	assert.deepEqual(Object.keys(rows).filter(r => r.startsWith('剔除')), [ '剔除弱訊號裝置（2.4 GHz）', '剔除弱訊號裝置（5 GHz）' ]);
+	const a = fields['roam-kick-radio0'], b = fields['roam-kick-radio1'];
+	assert.deepEqual([ a.value, b.value ], [ '0', '-82' ]);
+	const best = f => f.options.filter(o => o[1].includes('建議')).map(o => o[0]);
+	assert.deepEqual([ best(a), best(b) ], [ [ '0' ], [ '-82' ] ]);
+	const saved = () => { const out = []; view.commitRoaming((...x) => out.push(x)); return out; };
+	assert.deepEqual(saved(), []);
+	b.value = '-80';
+	assert.deepEqual(saved(), [ [ 'main1', 'kicklow', '-80' ] ]);
 });
