@@ -64,7 +64,7 @@
 
 ## 建置
 
-推送到 `main` 會自動執行，也可以在 Actions 手動啟動。在 Linux 上：
+推送到 `main` 會自動執行，也可以在 Actions 手動啟動。只改了套件時，在 `packages` 填入目錄（例如 `own/meshd mtk/drivers/mt_wifi`，可用的列在 `mtwifi/config/directories`），就只編譯這些套件，不產生韌體。在 Linux 上：
 
 ```sh
 sh build.sh ea0326gmp mt76 <ImageBuilder 目錄> out
