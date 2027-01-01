@@ -14,8 +14,10 @@ const callDevices = rpc.declare({ object: 'luci-rpc', method: 'getNetworkDevices
 
 const isJack = name => /^(lan\d+|eth1)$/.test(name);
 /* On a router with LAN 4 (RE-CP-03) any jack may be the WAN, and eth1 is the fast one. */
-let uplink = 'WAN 孔';
+let uplink = 'WAN 孔', fastFirst = false;
 const label = name => name === 'eth1' ? `${uplink}（eth1）` : `LAN ${name.slice(3)}`;
+/* From left to right as on the back of the case: the fast jack of the RE-CP-03 is next to LAN 1. */
+const inOrder = (names, first) => names.sort((a, b) => a === 'eth1' ? (first ? -1 : 1) : b === 'eth1' ? (first ? 1 : -1) : a < b ? -1 : 1);
 const list = v => Array.isArray(v) ? v : v ? String(v).split(/\s+/) : [];
 const val = id => document.getElementById(id).value;
 const checked = id => document.getElementById(id).checked;
@@ -42,7 +44,7 @@ return view.extend({
 	read() {
 		this.radios = uci.sections('wireless', 'wifi-device');
 		this.bridge = uci.sections('network', 'device').find(s => s.name === BRIDGE);
-		this.jacks = list(this.bridge && this.bridge.ports).filter(isJack).sort((a, b) => a === 'eth1' ? 1 : b === 'eth1' ? -1 : a < b ? -1 : 1);
+		this.jacks = inOrder(list(this.bridge && this.bridge.ports).filter(isJack), fastFirst);
 		this.foreign = uci.sections('network', 'bridge-vlan').some(s => s.device === BRIDGE);
 		this.vlans = uci.sections('network', 'portvlan').map(s => {
 			const net = uci.get('network', `vlan${s.vid}`) || {}, wifis = this.wifis(s.vid), on = wifis.filter(i => !rp.on(i.disabled)), w = on[0] || wifis[0] || {};
@@ -59,7 +61,7 @@ return view.extend({
 
 	/* The jacks with their speed and what the loop protection made of them. */
 	drawPorts(devices) {
-		const names = Object.keys(devices).filter(isJack).sort((a, b) => a === 'eth1' ? 1 : b === 'eth1' ? -1 : a < b ? -1 : 1);
+		const names = inOrder(Object.keys(devices).filter(isJack), fastFirst);
 		return Promise.all(names.map(n => devices[n].master === BRIDGE ? L.resolveDefault(fs.trimmed(`/sys/class/net/${n}/brport/state`), '') : null)).then(states => {
 			const wan = uci.get('network', 'wan', 'device');
 			this.status.replaceChildren(...names.map((n, i) => {
@@ -235,7 +237,8 @@ return view.extend({
 			ensure('network', 'portvlan', pv);
 			put('network', pv, 'vid', v.vid);
 			put('network', pv, 'name', v.name);
-			lists('network', pv, 'ports', this.jacks.map(j => this.ports[j].own === v ? `${j}:u` : this.ports[j].tagged.has(v) ? `${j}:t` : null).filter(x => x)
+			/* Always the same order in the config, or a page that nobody touched would have changes. */
+			lists('network', pv, 'ports', inOrder(this.jacks.slice(), false).map(j => this.ports[j].own === v ? `${j}:u` : this.ports[j].tagged.has(v) ? `${j}:t` : null).filter(x => x)
 				/* The jack that is the WAN now may come back. */
 				.concat(v.ports.filter(p => !this.jacks.includes(p.replace(/:.*/, '')))));
 			ensure('network', 'interface', net);
@@ -305,7 +308,7 @@ return view.extend({
 	},
 
 	render(data) {
-		if (data[0].lan4 && data[0].eth1) uplink = '2.5G 孔';
+		if (data[0].lan4 && data[0].eth1) { uplink = '2.5G 孔'; fastFirst = true; }
 		this.read();
 		this.errors = h('div', { 'class': 'rp-alert', 'role': 'alert', 'hidden': '' });
 		if (!this.bridge)
