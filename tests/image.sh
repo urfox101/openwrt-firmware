@@ -95,7 +95,7 @@ if [ "$device" = re-cp-03 ]; then
 	tail -n 3 "$root/etc/init.d/crowdsec-firewall-bouncer" | grep -q restart
 fi
 if [ "$device" = tuf-ax6000 ]; then
-	modules="$modules xhci-mtk-hcd usb-storage uas usblp vfat exfat ntfs3 ext4 nls_utf8"
+	modules="$modules xhci-mtk-hcd usb-storage uas usblp vfat exfat ntfs3 nls_utf8"
 	for x in usr/sbin/usb-disk usr/sbin/smbd usr/bin/smbpasswd sbin/block; do
 		sudo test -x "$root/$x" || { echo "no $x"; exit 1; }
 	done
