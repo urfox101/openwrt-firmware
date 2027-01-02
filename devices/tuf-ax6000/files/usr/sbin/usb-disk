@@ -40,10 +40,12 @@ fi
 grep -q "^/dev/$name " "$mounts" && exit 0
 type=$(block info "/dev/$name" | sed -n 's/.* TYPE="\([^"]*\)".*/\1/p')
 options=nosuid,nodev,noatime
+# File systems without owners: everything belongs to the account that downloads.
+owner=uid=1000,gid=1000,umask=002
 case $type in
-vfat) options=$options,utf8,flush ;;
-exfat) options=$options,iocharset=utf8 ;;
-ntfs|ntfs3) type=ntfs3 options=$options,iocharset=utf8 ;;
+vfat) options=$options,$owner,utf8,flush ;;
+exfat) options=$options,$owner,iocharset=utf8 ;;
+ntfs|ntfs3) type=ntfs3 options=$options,$owner,iocharset=utf8 ;;
 ext2|ext3|ext4) type=ext4 ;;
 *) exit 0 ;;
 esac
