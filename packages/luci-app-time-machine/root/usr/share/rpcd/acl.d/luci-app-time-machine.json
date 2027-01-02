@@ -1,0 +1,52 @@
+{
+	"luci-app-time-machine": {
+		"description": "Backups of Macs on a USB disk",
+		"read": {
+			"file": {
+				"/proc/mounts": [
+					"read"
+				]
+			},
+			"ubus": {
+				"file": [
+					"exec",
+					"read"
+				],
+				"uci": [
+					"changes",
+					"get"
+				]
+			},
+			"uci": [
+				"time-machine"
+			]
+		},
+		"write": {
+			"file": {
+				"/etc/time-machine/password.new": [
+					"write"
+				],
+				"/usr/sbin/time-machine password usb /etc/time-machine/password.new": [
+					"exec"
+				]
+			},
+			"ubus": {
+				"file": [
+					"exec",
+					"write",
+					"remove"
+				],
+				"uci": [
+					"add",
+					"apply",
+					"confirm",
+					"delete",
+					"set"
+				]
+			},
+			"uci": [
+				"time-machine"
+			]
+		}
+	}
+}

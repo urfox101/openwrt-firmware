@@ -1,0 +1,8 @@
+config time-machine 'main'
+	option enabled '0'
+	# The name below /mnt/usb. Only ext4, because Macs store attributes with their files.
+	option disk ''
+	# Without a limit a Mac fills the whole disk.
+	option size_gb '500'
+	option user 'usb'
+	option device 'br-lan'
