@@ -1,0 +1,31 @@
+#!/bin/sh /etc/rc.common
+START=97
+STOP=10
+USE_PROCD=1
+
+number() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
+
+start_service() {
+	local enabled disk active down up
+	config_load downloads
+	config_get_bool enabled main enabled 0
+	config_get disk main disk
+	case "$disk" in ''|*[!a-z0-9]*) return 0 ;; esac
+	[ "$enabled" = 1 ] || return 0
+	config_get active main active 2
+	config_get down main down_kb 0
+	config_get up main up_kb 100
+
+	# It waits by itself until the disk is there. The programs that download run as "usb".
+	procd_open_instance
+	procd_set_param command /usr/sbin/downloads serve --mount "/mnt/usb/$disk" --state /etc/downloads \
+		--uid "$(id -u usb)" --gid "$(id -g usb)" --active "$(number "$active" 2)" --down "$(number "$down" 0)" --up "$(number "$up" 100)"
+	procd_set_param respawn 3600 5 5
+	procd_set_param term_timeout 10
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger downloads
+}

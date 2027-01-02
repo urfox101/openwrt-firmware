@@ -1,0 +1,15 @@
+{
+	"admin/panel-downloads": {
+		"title": "下載",
+		"order": 5,
+		"action": {
+			"type": "view",
+			"path": "routerpanel/downloads"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-downloads"
+			]
+		}
+	}
+}
