@@ -1,0 +1,51 @@
+{
+	"luci-app-mobile-net": {
+		"description": "Internet over a 4G or 5G stick",
+		"read": {
+			"file": {
+				"/usr/sbin/mobile-net detect": [
+					"exec"
+				],
+				"/var/run/mobile-net.json": [
+					"read"
+				]
+			},
+			"ubus": {
+				"file": [
+					"exec",
+					"read"
+				],
+				"uci": [
+					"changes",
+					"get"
+				],
+				"network.interface": [
+					"dump"
+				]
+			},
+			"uci": [
+				"mobile-net"
+			]
+		},
+		"write": {
+			"file": {},
+			"ubus": {
+				"file": [
+					"exec",
+					"write",
+					"remove"
+				],
+				"uci": [
+					"add",
+					"apply",
+					"confirm",
+					"delete",
+					"set"
+				]
+			},
+			"uci": [
+				"mobile-net"
+			]
+		}
+	}
+}

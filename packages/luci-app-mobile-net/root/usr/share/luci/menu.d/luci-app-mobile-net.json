@@ -1,0 +1,15 @@
+{
+	"admin/panel-mobile": {
+		"title": "4G/5G",
+		"order": 5,
+		"action": {
+			"type": "view",
+			"path": "routerpanel/mobile"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-mobile-net"
+			]
+		}
+	}
+}

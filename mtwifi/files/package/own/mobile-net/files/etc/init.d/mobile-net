@@ -1,0 +1,76 @@
+#!/bin/sh /etc/rc.common
+# Adds the interface "mobile" to the network, and removes it again.
+# The router keeps its own way to the internet through the LAN. Only what other devices
+# send to it, to be passed on, leaves over the modem: table 100 holds that way.
+START=19
+USE_PROCD=1
+TABLE=100
+
+zone() {
+	local i=0
+	while [ -n "$(uci -q get "firewall.@zone[$i]")" ]; do
+		if [ "$(uci -q get "firewall.@zone[$i].name")" = wan ]; then
+			uci -q del_list "firewall.@zone[$i].network=mobile"
+			uci -q del_list "firewall.@zone[$i].network=mobile_4"
+			[ "$1" = 0 ] || {
+				uci add_list "firewall.@zone[$i].network=mobile"
+				uci add_list "firewall.@zone[$i].network=mobile_4"
+			}
+			uci commit firewall
+			return
+		fi
+		i=$((i + 1))
+	done
+}
+
+apply() {
+	local now=0
+	[ "$(uci -q get network.mobile.proto)" != mobile ] || now=1
+	[ "$1" != "$now" ] || return 1
+	if [ "$1" = 1 ]; then
+		uci -q batch <<-EOF
+			set network.mobile='interface'
+			set network.mobile.proto='mobile'
+			set network.mobile.ip4table='$TABLE'
+			set network.mobile_local='rule'
+			set network.mobile_local.lookup='main'
+			set network.mobile_local.suppress_prefixlength='0'
+			set network.mobile_local.priority='900'
+			set network.mobile_away='rule'
+			set network.mobile_away.in='lan'
+			set network.mobile_away.lookup='$TABLE'
+			set network.mobile_away.priority='910'
+		EOF
+	else
+		uci -q delete network.mobile
+		uci -q delete network.mobile_local
+		uci -q delete network.mobile_away
+	fi
+	uci commit network
+	zone "$1"
+}
+
+start_service() {
+	local enabled changed=0
+	config_load mobile-net
+	config_get_bool enabled main enabled 0
+	apply "$enabled" && changed=1
+	# While starting up the network comes later and reads all of this.
+	[ -z "$BOOT" ] && ubus -S list network >/dev/null 2>&1 || return 0
+	if [ "$changed" = 1 ]; then
+		/etc/init.d/network reload
+		/etc/init.d/firewall reload
+	elif [ "$enabled" = 1 ]; then
+		# Another name for the access point, another PIN
+		ifup mobile
+	fi
+}
+
+boot() {
+	BOOT=1
+	start
+}
+
+service_triggers() {
+	procd_add_reload_trigger mobile-net
+}
