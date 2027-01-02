@@ -1,0 +1,24 @@
+#!/bin/sh
+# Share the USB disks with Windows and macOS. The account "usb" has no password
+# yet, so nobody gets in before "smbpasswd -a usb".
+. /lib/functions.sh
+group_exists usb || group_add usb 1000
+user_exists usb || user_add usb 1000 1000 'USB disks' /var /bin/false
+
+[ -z "$(uci -q get samba4.usb)" ] || exit 0
+uci -q batch <<-EOF
+	set samba4.@samba[0].description='TX-AX6000'
+	set samba4.usb='sambashare'
+	set samba4.usb.name='usb'
+	set samba4.usb.path='/mnt/usb'
+	set samba4.usb.users='usb'
+	set samba4.usb.guest_ok='no'
+	set samba4.usb.read_only='no'
+	set samba4.usb.force_root='1'
+	delete minidlna.config.media_dir
+	add_list minidlna.config.media_dir='/mnt/usb'
+	set minidlna.config.friendly_name='TX-AX6000'
+	commit samba4
+	commit minidlna
+EOF
+exit 0

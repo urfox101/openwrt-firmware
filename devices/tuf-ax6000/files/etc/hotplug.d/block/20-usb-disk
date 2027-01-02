@@ -1,0 +1,4 @@
+# After 10-mount, which handles the disks with settings of their own.
+case "$ACTION" in
+add|remove) /usr/sbin/usb-disk "$ACTION" "$DEVNAME" ;;
+esac

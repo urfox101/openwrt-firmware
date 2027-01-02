@@ -17,6 +17,7 @@ re-cp-03) profile=jdcloud_re-cp-03 ;;
 esac
 list() { sed -e '/^#/d' "$here/config/$1" | tr '\n' ' '; }
 modules=$(list modules)
+[ ! -f "$here/config/modules-$device" ] || modules="$modules $(list "modules-$device")"
 programs=$(list programs)
 dirs=$(list directories)
 only=${ONLY:-}
