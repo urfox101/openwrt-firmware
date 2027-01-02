@@ -1,0 +1,36 @@
+#!/bin/sh
+# Called by mobile-net when the connection changes; passes that on to netifd.
+. /lib/functions.sh
+. /lib/netifd/netifd-proto.sh
+
+case "$EVENT" in
+up)
+	ip link set dev "$DEVICE" up
+	[ -z "$MTU" ] || ip link set dev "$DEVICE" mtu "$MTU"
+	proto_init_update "$DEVICE" 1
+	if [ -n "$ADDRESS" ]; then
+		proto_add_ipv4_address "$ADDRESS" "$PREFIX"
+		# The line leads to one place only, so no address of a gateway is needed.
+		proto_add_ipv4_route 0.0.0.0 0
+		proto_send_update "$INTERFACE"
+	else
+		proto_send_update "$INTERFACE"
+		json_init
+		json_add_string name "${INTERFACE}_4"
+		json_add_string device "@$INTERFACE"
+		json_add_string proto dhcp
+		json_add_string ip4table "$(uci -q get "network.$INTERFACE.ip4table")"
+		json_add_boolean peerdns 0
+		json_close_object
+		ubus call network add_dynamic "$(json_dump)"
+	fi
+	;;
+blocked)
+	# Trying again would not help, or even lock the card.
+	proto_notify_error "$INTERFACE" "$ERROR"
+	proto_block_restart "$INTERFACE"
+	;;
+failed)
+	proto_notify_error "$INTERFACE" "$ERROR"
+	;;
+esac

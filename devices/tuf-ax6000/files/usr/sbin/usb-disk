@@ -1,0 +1,65 @@
+#!/bin/sh
+# Mounts the disks at the USB jack below /mnt/usb, which Samba and DLNA share.
+# Usage: usb-disk prepare | add <sda1> | remove <sda1>
+# The automatic mounts of OpenWrt (anon_mount) would include the internal flash,
+# and show Chinese names on FAT and NTFS as question marks.
+base=${USB_BASE:-/mnt/usb}
+mounts=${USB_MOUNTS:-/proc/mounts}
+
+# The directory itself is read-only. Otherwise files copied next to a disk instead
+# of onto it would land in the memory or the flash of the router.
+prepare() {
+	grep -q " $base tmpfs " "$mounts" && return 0
+	mkdir -p "$base"
+	mount -t tmpfs -o ro,size=64k,mode=755 usb "$base"
+}
+
+name=$2
+case $1 in
+prepare) prepare; exit ;;
+add|remove) ;;
+*) echo "usage: usb-disk prepare | add <sda1> | remove <sda1>" >&2; exit 1 ;;
+esac
+case $name in
+''|*[!a-z0-9]*) exit 1 ;;
+sd[a-z]*) ;;
+*) exit 0 ;;
+esac
+dir=$base/$name
+
+if [ "$1" = remove ]; then
+	grep -q " $dir " "$mounts" || exit 0
+	umount "$dir" 2>/dev/null || umount -l "$dir"
+	mount -o remount,rw "$base"
+	rmdir "$dir"
+	mount -o remount,ro "$base"
+	exit 0
+fi
+
+# Somebody may have chosen another place on the page "Mount Points".
+grep -q "^/dev/$name " "$mounts" && exit 0
+type=$(block info "/dev/$name" | sed -n 's/.* TYPE="\([^"]*\)".*/\1/p')
+options=nosuid,nodev,noatime
+# File systems without owners: everything belongs to the account that downloads.
+owner=uid=1000,gid=1000,umask=002
+case $type in
+vfat) options=$options,$owner,utf8,flush ;;
+exfat) options=$options,$owner,iocharset=utf8 ;;
+ntfs|ntfs3) type=ntfs3 options=$options,$owner,iocharset=utf8 ;;
+ext2|ext3|ext4) type=ext4 ;;
+*) exit 0 ;;
+esac
+prepare || exit 1
+mount -o remount,rw "$base"
+mkdir -p "$dir"
+# NTFS that was not shut down properly can only be read.
+if mount -t "$type" -o "$options" "/dev/$name" "$dir" || mount -t "$type" -o "ro,$options" "/dev/$name" "$dir"; then
+	logger -t usb-disk "$name ($type) is at $dir"
+	failed=0
+else
+	logger -t usb-disk "cannot mount $name ($type)"
+	rmdir "$dir"
+	failed=1
+fi
+mount -o remount,ro "$base"
+exit $failed

@@ -1,0 +1,9 @@
+config mobile-net 'main'
+	option enabled '0'
+	# Only for modems without a router of their own. Chunghwa, Taiwan Mobile and FarEasTone all use "internet".
+	option apn 'internet'
+	option user ''
+	option password ''
+	option auth 'none'
+	option pin ''
+	option roaming '0'

@@ -1,0 +1,8 @@
+config downloads 'main'
+	option enabled '0'
+	# The name below /mnt/usb. The files go to its directory "Downloads".
+	option disk ''
+	option active '2'
+	# KB per second and download, 0: no limit
+	option down_kb '0'
+	option up_kb '100'

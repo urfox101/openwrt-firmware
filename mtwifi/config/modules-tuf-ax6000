@@ -1,0 +1,4 @@
+# Modules only this device needs, in addition to the list for all.
+kmod-usb3 kmod-usb-storage kmod-usb-storage-uas kmod-usb-printer
+kmod-fs-ext4 kmod-fs-exfat kmod-fs-ntfs3 kmod-fs-vfat kmod-nls-utf8
+kmod-usb-net-cdc-ether kmod-usb-net-rndis kmod-usb-net-cdc-ncm kmod-usb-net-cdc-mbim

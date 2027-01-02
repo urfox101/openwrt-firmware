@@ -1,0 +1,4 @@
+# After 20-usb-disk, which has mounted the disk by now.
+case "$ACTION:$DEVNAME" in
+add:sd*|remove:sd*) [ "$(uci -q get time-machine.main.enabled)" != 1 ] || /etc/init.d/time-machine reload ;;
+esac

@@ -1,0 +1,70 @@
+{
+	"luci-app-downloads": {
+		"description": "Downloads to a USB disk",
+		"read": {
+			"file": {
+				"/proc/mounts": [
+					"read"
+				],
+				"/usr/sbin/downloads list": [
+					"exec"
+				]
+			},
+			"ubus": {
+				"file": [
+					"exec",
+					"read"
+				],
+				"uci": [
+					"changes",
+					"get"
+				]
+			},
+			"uci": [
+				"downloads"
+			]
+		},
+		"write": {
+			"file": {
+				"/usr/sbin/downloads add *": [
+					"exec"
+				],
+				"/usr/sbin/downloads pause *": [
+					"exec"
+				],
+				"/usr/sbin/downloads resume *": [
+					"exec"
+				],
+				"/usr/sbin/downloads remove *": [
+					"exec"
+				],
+				"/usr/sbin/downloads add-file /tmp/downloads-upload.torrent": [
+					"exec"
+				],
+				"/tmp/downloads-upload.torrent": [
+					"write"
+				]
+			},
+			"ubus": {
+				"file": [
+					"exec",
+					"write",
+					"remove"
+				],
+				"uci": [
+					"add",
+					"apply",
+					"confirm",
+					"delete",
+					"set"
+				]
+			},
+			"uci": [
+				"downloads"
+			],
+			"cgi-io": [
+				"upload"
+			]
+		}
+	}
+}

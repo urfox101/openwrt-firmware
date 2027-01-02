@@ -75,14 +75,26 @@ jobs:
           sudo apt-get install -y --no-install-recommends shellcheck
           find packages -name '*.js' -print0 | xargs -0 -n1 node --check
           node --test packages/*/tests/*.test.cjs
-          { grep -rlE '^#!/bin/sh' common packages devices variants --exclude-dir=htdocs; ls build.sh fetch.sh mtwifi/*.sh; } |
+          { grep -rlE '^#!/bin/sh' common packages devices variants --exclude-dir=htdocs; ls build.sh fetch.sh mtwifi/*.sh tests/usb-disk.sh; } |
             xargs shellcheck -s dash -S warning -e SC2034,SC2155,SC3043,SC1007,SC2046,SC2100
+
+      - name: Test the mounting of USB disks
+        run: sh tests/usb-disk.sh
 
       - name: Test appguard with sanitizers
         run: |
           cmake -S mtwifi/files/package/own/appguard -B /tmp/appguard -DAPPGUARD_SANITIZE=ON -DAPPGUARD_WERROR=ON
           cmake --build /tmp/appguard -j 4
           ctest --test-dir /tmp/appguard --output-on-failure
+
+      - name: Test the programs for the USB jack with sanitizers
+        run: |
+          for m in ftp-share time-machine downloads mobile-net; do
+            o=$(echo "$m" | tr -d - | tr a-z A-Z)
+            cmake -S "mtwifi/files/package/own/$m" -B "/tmp/$m" -DCMAKE_CXX_COMPILER=g++-14 "-D${o}_SANITIZE=ON" "-D${o}_WERROR=ON"
+            cmake --build "/tmp/$m" -j 4
+            for t in "mtwifi/files/package/own/$m"/tests/test_*.py; do sudo timeout 300 python3 "$t" "/tmp/$m/$m"; done
+          done
 
       - name: Test automatic WAN selection
         run: |

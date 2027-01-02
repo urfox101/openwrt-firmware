@@ -1,0 +1,15 @@
+{
+	"admin/panel-timemachine": {
+		"title": "Time Machine",
+		"order": 5,
+		"action": {
+			"type": "view",
+			"path": "routerpanel/timemachine"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-time-machine"
+			]
+		}
+	}
+}

@@ -1,3 +1,9 @@
 # ASUS TUF-AX6000 and TX-AX6000, an access point with 512 MB of memory.
 --
+# The USB jack: disks, shares for computers, films for the TV, printers.
+kmod-usb3 kmod-usb-storage kmod-usb-storage-uas kmod-usb-printer
+kmod-fs-ext4 kmod-fs-exfat kmod-fs-ntfs3 kmod-fs-vfat kmod-nls-utf8 block-mount
+samba4-server wsdd2 luci-app-samba4 luci-i18n-samba4-zh-tw
+minidlna luci-app-minidlna luci-i18n-minidlna-zh-tw
+p910nd luci-app-p910nd luci-i18n-p910nd-zh-tw
 uboot-envtools openssh-sftp-server tcpdump htop

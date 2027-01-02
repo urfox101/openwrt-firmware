@@ -1,0 +1,52 @@
+{
+	"luci-app-ftp-share": {
+		"description": "FTP server for the USB disks",
+		"read": {
+			"file": {
+				"/proc/mounts": [
+					"read"
+				]
+			},
+			"ubus": {
+				"file": [
+					"exec",
+					"read"
+				],
+				"uci": [
+					"changes",
+					"get"
+				]
+			},
+			"uci": [
+				"ftp-share"
+			]
+		},
+		"write": {
+			"file": {
+				"/etc/ftp-share/password.new": [
+					"write"
+				],
+				"/usr/sbin/ftp-share passwd /etc/ftp-share/password": [
+					"exec"
+				]
+			},
+			"ubus": {
+				"file": [
+					"exec",
+					"write",
+					"remove"
+				],
+				"uci": [
+					"add",
+					"apply",
+					"confirm",
+					"delete",
+					"set"
+				]
+			},
+			"uci": [
+				"ftp-share"
+			]
+		}
+	}
+}

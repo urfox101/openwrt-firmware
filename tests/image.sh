@@ -65,6 +65,17 @@ mtwifi)
 	pages="$pages easymesh channels" foreign=mt7915e
 	services="$services meshd mtk_smp turboacc portcheck"
 	[ "$device" = tuf-ax6000 ] || services="$services wan-detect"
+	if [ "$device" = tuf-ax6000 ]; then
+		pages="$pages ftp timemachine downloads mobile"
+		services="$services ftp-share time-machine downloads mobile-net"
+		modules="$modules cdc_ether rndis_host cdc_ncm cdc_mbim"
+		for f in ftp-share time-machine downloads mobile-net; do
+			# Without arguments they only explain themselves, but have to be able to start.
+			sudo chroot "$root" /qemu "/usr/sbin/$f" 2>&1 | grep -q "^usage: $f" || { echo "$f does not start"; exit 1; }
+		done
+		sudo test -x "$root/lib/netifd/proto/mobile.sh" -a -x "$root/lib/netifd/mobile-net-event" -a -x "$root/usr/bin/curl"
+		sudo chroot "$root" /qemu /bin/busybox sh /t/tests/usb-services.sh
+	fi
 	modules="$modules mt_wifi mtk_warp mtk_warp_proxy conninfra mtkhnat nfnetlink_queue nft_queue"
 	[ "$device" != ea0326gmp ] || { pages="$pages repeater"; services="$services repeater-link"; }
 	# netifd asks the driver for its options with this; an endless loop here means no Wi-Fi at all.
@@ -93,6 +104,15 @@ if [ "$device" = re-cp-03 ]; then
 	sudo chroot "$root" /qemu /bin/busybox sh /etc/uci-defaults/50-crowdsec
 	sudo chroot "$root" /qemu /bin/busybox sh -n /etc/init.d/crowdsec-firewall-bouncer
 	tail -n 3 "$root/etc/init.d/crowdsec-firewall-bouncer" | grep -q restart
+fi
+if [ "$device" = tuf-ax6000 ]; then
+	modules="$modules xhci-mtk-hcd usb-storage uas usblp vfat exfat ntfs3 nls_utf8"
+	for x in usr/sbin/usb-disk usr/sbin/smbd usr/bin/smbpasswd sbin/block; do
+		sudo test -x "$root/$x" || { echo "no $x"; exit 1; }
+	done
+	for s in usb-disk samba4; do
+		find "$root/etc/rc.d" -name "S??$s" | grep -q . || { echo "$s is not enabled"; exit 1; }
+	done
 fi
 for m in $modules; do find "$root/lib/modules" -name "$m.ko" | grep -q . || { echo "no $m"; exit 1; }; done
 ! find "$root/lib/modules" -name "$foreign.ko" | grep -q .

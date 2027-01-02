@@ -1,0 +1,8 @@
+config ftp-share 'main'
+	# Nobody can log in before a password is set, see the page "FTP".
+	option enabled '0'
+	option user 'usb'
+	option port '21'
+	option root '/mnt/usb'
+	option read_only '0'
+	option device 'br-lan'
