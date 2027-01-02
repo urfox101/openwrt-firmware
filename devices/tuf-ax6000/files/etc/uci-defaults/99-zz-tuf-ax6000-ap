@@ -1,0 +1,39 @@
+#!/bin/sh
+# Boot as a plain wired AP. Only touches an untouched default LAN, so a
+# restored or kept configuration is left alone.
+[ "$(uci -q get network.lan.proto)" = "static" ] || exit 0
+case "$(uci -q get network.lan.ipaddr)" in
+192.168.1.1|192.168.1.1/24) ;;
+*) exit 0 ;;
+esac
+
+uci -q batch <<-EOF
+	set network.lan.proto='dhcp'
+	delete network.lan.ipaddr
+	delete network.lan.netmask
+	delete network.lan.ip6assign
+	delete network.wan
+	delete network.wan6
+	set dhcp.lan.ignore='1'
+	set dhcp.lan.dhcpv6='disabled'
+	set dhcp.lan.ra='disabled'
+	set system.@system[0].hostname='TX-AX6000'
+	set system.@system[0].timezone='CST-8'
+	set system.@system[0].zonename='Asia/Taipei'
+	commit dhcp
+	commit system
+EOF
+# Put eth1 into br-lan so all six jacks act as LAN ports in default wired AP mode.
+i=0
+while uci -q get "network.@device[$i]" >/dev/null 2>&1; do
+	if [ "$(uci -q get "network.@device[$i].name")" = "br-lan" ]; then
+		case " $(uci -q get "network.@device[$i].ports") " in
+		*" eth1 "*) ;;
+		*) uci add_list "network.@device[$i].ports=eth1" ;;
+		esac
+		break
+	fi
+	i=$((i + 1))
+done
+uci commit network
+exit 0

@@ -63,7 +63,8 @@ mt76)
 	;;
 mtwifi)
 	pages="$pages easymesh channels" foreign=mt7915e
-	services="$services meshd mtk_smp turboacc portcheck wan-detect"
+	services="$services meshd mtk_smp turboacc portcheck"
+	[ "$device" = tuf-ax6000 ] || services="$services wan-detect"
 	modules="$modules mt_wifi mtk_warp mtk_warp_proxy conninfra mtkhnat nfnetlink_queue nft_queue"
 	[ "$device" != ea0326gmp ] || { pages="$pages repeater"; services="$services repeater-link"; }
 	# netifd asks the driver for its options with this; an endless loop here means no Wi-Fi at all.

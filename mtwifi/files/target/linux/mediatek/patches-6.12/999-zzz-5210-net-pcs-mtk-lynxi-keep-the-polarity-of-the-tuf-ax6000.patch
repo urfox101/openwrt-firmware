@@ -1,0 +1,23 @@
+net: pcs: mtk-lynxi: keep the polarity of the TUF-AX6000
+
+999-pcs-06 writes the polarity of every SGMII link, also where the device
+tree says nothing about it. The official kernel leaves the registers as the
+hardware and the boot loader set them, and that is what this board is known
+to work with. Do the same here, on both sides of the link to the switch.
+
+--- a/drivers/net/pcs/pcs-mtk-lynxi.c
++++ b/drivers/net/pcs/pcs-mtk-lynxi.c
+@@ -285,9 +285,10 @@
+ 		    SGMII_PN_SWAP_TX : 0;
+ 	pnswap_rx = (mpcs->flags & MTK_SGMII_FLAG_PN_SWAP_RX) ?
+ 		    SGMII_PN_SWAP_RX : 0;
+-	regmap_update_bits(mpcs->regmap, SGMSYS_QPHY_WRAP_CTRL,
+-			   SGMII_PN_SWAP_MASK,
+-			   pnswap_tx | pnswap_rx);
++	if (!of_machine_is_compatible("asus,tuf-ax6000"))
++		regmap_update_bits(mpcs->regmap, SGMSYS_QPHY_WRAP_CTRL,
++				   SGMII_PN_SWAP_MASK,
++				   pnswap_tx | pnswap_rx);
+ 
+ 	if (interface == PHY_INTERFACE_MODE_2500BASEX)
+ 		rgc3 = SGMII_PHY_SPEED_3_125G;

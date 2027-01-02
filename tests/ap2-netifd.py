@@ -9,6 +9,7 @@ import socket
 import stat
 import subprocess as sp
 import sys
+import tarfile
 import tempfile
 import time
 
@@ -137,7 +138,7 @@ def main():
     assert os.getpid() == 1 and os.uname().machine == ("aarch64" if native else "x86_64")
     print("RUNNER", os.uname().machine, "native LAN RPC" if native else "QEMU registration")
     assert [name for _, name in socket.if_nameindex()] == ["lo"]
-    image, = Path(sys.argv[1]).glob("*-sysupgrade.itb")
+    image, = Path(sys.argv[1]).glob("*-sysupgrade.[ib]*")
     digest = sha256(image.read_bytes()).hexdigest()
     print("IMAGE", image, digest)
     if archive:
@@ -147,8 +148,15 @@ def main():
         pkgs = dict(line.split(" - ", 1) for line in manifest.read_text().splitlines())
         print("PACKAGES", pkgs["netifd"], pkgs["mtwifi-cfg-ucode"])
         assert pkgs["netifd"].endswith("-r102") and pkgs["mtwifi-cfg-ucode"] == "3-r3"
-    offset = int(sp.check_output(["fdtget", "-t", "u", image, "/images/rootfs-1", "data-position"]))
     with tempfile.TemporaryDirectory() as work:
+        if image.suffix == ".bin":  # a tar archive with the root file system as one of its files
+            root = Path(work) / "squashfs"
+            with tarfile.open(image) as tar:
+                member, = (m for m in tar.getmembers() if m.name.endswith("/root"))
+                root.write_bytes(tar.extractfile(member).read())
+            image, offset = root, 0
+        else:
+            offset = int(sp.check_output(["fdtget", "-t", "u", image, "/images/rootfs-1", "data-position"]))
         src = Path(work) / "root"
         sp.run(["unsquashfs", "-no-progress", "-offset", str(offset), "-d", src, image], check=True)
         if not archive:
