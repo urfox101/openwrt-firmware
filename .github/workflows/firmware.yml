@@ -87,6 +87,15 @@ jobs:
           cmake --build /tmp/appguard -j 4
           ctest --test-dir /tmp/appguard --output-on-failure
 
+      - name: Test the programs for the USB jack with sanitizers
+        run: |
+          for m in ftp-share time-machine downloads mobile-net; do
+            o=$(echo "$m" | tr -d - | tr a-z A-Z)
+            cmake -S "mtwifi/files/package/own/$m" -B "/tmp/$m" -DCMAKE_CXX_COMPILER=g++-14 "-D${o}_SANITIZE=ON" "-D${o}_WERROR=ON"
+            cmake --build "/tmp/$m" -j 4
+            for t in "mtwifi/files/package/own/$m"/tests/test_*.py; do sudo timeout 300 python3 "$t" "/tmp/$m/$m"; done
+          done
+
       - name: Test automatic WAN selection
         run: |
           cmake -S mtwifi/files/package/own/wan-detect -B /tmp/wan-detect -DWANDETECT_WERROR=ON

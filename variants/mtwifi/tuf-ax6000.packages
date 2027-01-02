@@ -1,2 +1,7 @@
+# Our programs for the USB jack. Each has its own page and can be left out alone.
+luci-app-ftp-share luci-app-time-machine luci-app-downloads luci-app-mobile-net
 --
+ftp-share time-machine downloads mobile-net
+# Sticks that start as a CD-ROM with drivers have to be switched over.
+usb-modeswitch kmod-usb-net-cdc-ether kmod-usb-net-rndis kmod-usb-net-cdc-ncm kmod-usb-net-cdc-mbim
 -kmod-mt7986-firmware -mt7986-wo-firmware
