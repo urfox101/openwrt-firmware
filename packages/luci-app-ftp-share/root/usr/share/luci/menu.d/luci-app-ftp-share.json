@@ -1,0 +1,15 @@
+{
+	"admin/panel-ftp": {
+		"title": "FTP",
+		"order": 5,
+		"action": {
+			"type": "view",
+			"path": "routerpanel/ftp"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-ftp-share"
+			]
+		}
+	}
+}
