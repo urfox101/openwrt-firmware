@@ -13,7 +13,7 @@ const PRIVATE = [ '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/
 const callDevices = rpc.declare({ object: 'luci-rpc', method: 'getNetworkDevices', expect: { '': {} } });
 
 const isJack = name => /^(lan\d+|eth1)$/.test(name);
-/* On a router with LAN 4 (RE-CP-03) any jack may be the WAN, and eth1 is the fast one. */
+/* On a router with LAN 4 but no LAN 5 (RE-CP-03) any jack may be the WAN, and eth1 is the fast one. */
 let uplink = 'WAN 孔', fastFirst = false;
 const label = name => name === 'eth1' ? `${uplink}（eth1）` : `LAN ${name.slice(3)}`;
 /* From left to right as on the back of the case: the fast jack of the RE-CP-03 is next to LAN 1. */
@@ -308,7 +308,7 @@ return view.extend({
 	},
 
 	render(data) {
-		if (data[0].lan4 && data[0].eth1) { uplink = '2.5G 孔'; fastFirst = true; }
+		if (data[0].lan4 && data[0].eth1 && !data[0].lan5) { uplink = '2.5G 孔'; fastFirst = true; }
 		this.read();
 		this.errors = h('div', { 'class': 'rp-alert', 'role': 'alert', 'hidden': '' });
 		if (!this.bridge)

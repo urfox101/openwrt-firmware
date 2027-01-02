@@ -56,7 +56,7 @@ return view.extend({
 
 	portName(n) {
 		if (n === 'eth1') {
-			if (this.boardName === 'nokia,ea0326gmp') return 'WAN 孔';
+			if (this.boardName === 'nokia,ea0326gmp' || this.boardName === 'asus,tuf-ax6000') return 'WAN 孔';
 			if (this.boardName === 'jdcloud,re-cp-03') return '2.5G 孔';
 		}
 		return /^lan\d+$/.test(n) ? 'LAN ' + n.slice(3) : n;

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Assemble an image with the official ImageBuilder of OpenWrt.
-# Usage: build.sh <ea0326gmp|re-cp-03> <mtwifi|mt76> <imagebuilder directory> <output directory>
+# Usage: build.sh <ea0326gmp|re-cp-03|tuf-ax6000> <mtwifi|mt76> <imagebuilder directory> <output directory>
 # mtwifi needs an ImageBuilder that went through mtwifi/graft.sh.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -11,6 +11,7 @@ mkdir -p "$4"
 out=$(cd "$4" && pwd)
 case $device in
 ea0326gmp) profile=nokia_ea0326gmp ;;
+tuf-ax6000) profile=asus_tuf-ax6000 ;;
 re-cp-03) profile=jdcloud_re-cp-03 ;;
 *) echo "unknown device $device"; exit 1 ;;
 esac
@@ -57,6 +58,6 @@ for p in $packages; do
 	esac
 done
 [ "$missing" = 0 ]
-test -s ./*squashfs-sysupgrade.itb
+test -s ./*squashfs-sysupgrade.itb || test -s ./*squashfs-sysupgrade.bin
 sha256sum -- * > SHA256SUMS
 cat SHA256SUMS

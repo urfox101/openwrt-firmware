@@ -11,6 +11,7 @@ mkdir -p "$4"
 out=$(cd "$4" && pwd)
 case $device in
 ea0326gmp) profile=nokia_ea0326gmp ;;
+tuf-ax6000) profile=asus_tuf-ax6000 ;;
 re-cp-03) profile=jdcloud_re-cp-03 ;;
 *) echo "unknown device $device"; exit 1 ;;
 esac
@@ -113,8 +114,18 @@ echo "::endgroup::"
 rm -rf "${out:?}"/*
 mkdir -p "$out/kernel/dts" "$out/packages"
 cp "$linux/Image" "$linux"/image-*.dtb "$out/kernel/"
-# The same as "kernel-bin | gzip", the recipe of both devices.
-gzip -9nc "$linux/Image" > "$out/kernel/$profile-kernel.bin"
+case $device in
+tuf-ax6000)
+	# The boot loader of ASUS wants a FIT image with the device tree; the recipe is the one of OpenWrt.
+	make -C target/linux/mediatek/image TOPDIR="$src" INCLUDE_DIR="$src/include" TARGET_BUILD= "$linux/$profile-kernel.bin"
+	[ "$(od -An -tx1 -N4 "$linux/$profile-kernel.bin" | tr -d ' ')" = d00dfeed ] || { echo "::error::the kernel is no FIT image"; exit 1; }
+	cp "$linux/$profile-kernel.bin" "$out/kernel/"
+	;;
+*)
+	# The same as "kernel-bin | gzip", the recipe of these devices.
+	gzip -9nc "$linux/Image" > "$out/kernel/$profile-kernel.bin"
+	;;
+esac
 cp "$version/.config" "$out/kernel/config"
 grep -E "^(# )?$driver_keys" .config > "$out/kernel/mtwifi.config"
 cp staging_dir/target-*/kernel.version "$out/kernel/version"

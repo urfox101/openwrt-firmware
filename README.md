@@ -6,6 +6,7 @@
 |---|---|---|
 | Nokia EA0326GMP | AP，也可以當路由器 | `nokia_ea0326gmp` |
 | JDCloud RE-CP-03 | 主路由器（PPPoE） | `jdcloud_re-cp-03` |
+| ASUS TX-AX6000（天選）、TUF-AX6000 | AP（尚未實機測試） | `asus_tuf-ax6000` |
 
 每個機型有兩份獨立的韌體，差別在 Wi-Fi 驅動。**預設使用 mtwifi**，mt76 是備案。
 
@@ -17,7 +18,7 @@
 | 硬體加速 | 晶片的 HNAT（TurboACC） | 軟體 flow offloading |
 | App 管制 | DNS 與連線的第一批封包（appguard） | DNS |
 | Wi-Fi 中繼 | EA0326GMP 有 | 沒有 |
-| 自動辨識 WAN 孔 | 有 | 沒有 |
+| 自動辨識 WAN 孔 | 有，TX-AX6000 除外 | 沒有 |
 | 頻道分析 | 自製頁面 | OpenWrt 內建頁面 |
 | 限速 | eqos-mtk | 沒有 |
 
@@ -65,6 +66,12 @@
 - `config/`：要編譯的模組、程式與驅動選項
 
 改 `VERSION` 就會換版本；也可以在 Actions 手動輸入版本試試。`check` 會先列出套不上的 patch，全部通過才開始編譯。
+
+## ASUS TX-AX6000
+
+使用 TUF-AX6000 的官方 profile。預設是有線 AP：六個網路孔都屬於區網，位址由主路由器分配。`mtwifi` 版沒有 USB 驅動。
+
+檔案是 `*-sysupgrade.bin`，只能從已經在執行的 OpenWrt 刷入，不能在華碩的管理頁上傳。請先依 [OpenWrt 的說明](https://openwrt.org/toh/asus/tuf-ax6000)裝好官方版，確認網路孔和 Wi-Fi 正常，並備份 `Factory`（無線校正資料，每台不同，遺失無法復原）。
 
 ## 目錄
 

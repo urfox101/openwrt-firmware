@@ -62,6 +62,11 @@ test('RE-CP-03 shows its jacks in the order of the case, whichever is the WAN', 
 	assert.deepEqual(portRows(page).map(r => r[1]), [ '2.5G 孔', 'LAN 1', 'LAN 2', 'LAN 3', 'LAN 4' ]);
 });
 
+test('TUF-AX6000 and TX-AX6000 show the WAN jack after the LAN ones', () => {
+	const page = home('asus,tuf-ax6000', 2500);
+	assert.deepEqual(portRows(page), [ [ '', 'LAN 1', '未連接' ], [ '上層', 'WAN 孔', '2.5G' ] ]);
+});
+
 test('unrecognized boards do not guess the eth1 connector speed', () => {
 	const page = home(undefined, 100);
 	assert.deepEqual(portRows(page)[1], [ '上層', 'eth1', '100M' ]);

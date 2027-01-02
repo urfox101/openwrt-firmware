@@ -30,11 +30,11 @@ done
 echo "$count patches for Linux $version, $failed failed"
 [ "$failed" = 0 ]
 
-# Without this quirk a board boots, but its LAN ports receive nothing.
+# Without one of these quirks a board boots, but its LAN ports may receive nothing.
 root=$(cd "$(dirname "$0")/.." && pwd)
 for d in "$root"/devices/*/; do
 	d=$(basename "$d")
-	grep -q "of_machine_is_compatible(\"[a-z]*,$d\")" "$root/mtwifi/files/target/linux/mediatek/patches-$series"/999-dsa-01-*.patch || { echo "::error::no polarity of the switch for $d"; failed=1; }
+	grep -q "of_machine_is_compatible(\"[a-z]*,$d\")" "$root/mtwifi/files/target/linux/mediatek/patches-$series"/999-*polarity*.patch || { echo "::error::no polarity of the switch for $d"; failed=1; }
 done
 
 # An option without a value makes the build stop and ask. Those of our patches need one.

@@ -105,7 +105,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: ${{ fromJSON(inputs.packages && '["ea0326gmp"]' || '["ea0326gmp", "re-cp-03"]') }}
+        device: ${{ fromJSON(inputs.packages && '["ea0326gmp"]' || '["ea0326gmp", "re-cp-03", "tuf-ax6000"]') }}
     env:
       VERSION: ${{ needs.check.outputs.version }}
       ONLY: ${{ inputs.packages }}
@@ -214,7 +214,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [ ea0326gmp, re-cp-03 ]
+        device: [ ea0326gmp, re-cp-03, tuf-ax6000 ]
         variant: [ mtwifi, mt76 ]
     env:
       VERSION: ${{ needs.check.outputs.version }}
@@ -269,7 +269,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [ ea0326gmp, re-cp-03 ]
+        device: [ ea0326gmp, re-cp-03, tuf-ax6000 ]
     steps:
       - uses: actions/checkout@v5
         with:
